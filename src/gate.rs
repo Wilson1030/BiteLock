@@ -56,9 +56,57 @@ fn parse_hunk_new_start(header: &str) -> Option<usize> {
     rest[..end].parse::<usize>().ok()
 }
 
+fn unquote_git_path(raw: &str) -> Option<String> {
+    if !raw.starts_with('"') {
+        return Some(raw.to_string());
+    }
+    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+    let bytes = inner.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 1;
+            let esc = *bytes.get(i)?;
+            match esc {
+                b'a' => out.push(0x07),
+                b'b' => out.push(0x08),
+                b't' => out.push(b'\t'),
+                b'n' => out.push(b'\n'),
+                b'v' => out.push(0x0b),
+                b'f' => out.push(0x0c),
+                b'r' => out.push(b'\r'),
+                b'"' => out.push(b'"'),
+                b'\\' => out.push(b'\\'),
+                b'0'..=b'7' => {
+                    if i + 2 >= bytes.len() {
+                        return None;
+                    }
+                    let oct = std::str::from_utf8(&bytes[i..i + 3]).ok()?;
+                    let val = u8::from_str_radix(oct, 8).ok()?;
+                    out.push(val);
+                    i += 2;
+                }
+                other => out.push(other),
+            }
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+fn parse_diff_header_path(raw: &str, expected_prefix: &str) -> Option<String> {
+    let unquoted = unquote_git_path(raw)?;
+    let stripped = unquoted.strip_prefix(expected_prefix).unwrap_or(&unquoted);
+    Some(normalize_posix_path(stripped))
+}
+
 fn parse_unified_diff(diff_text: &str) -> ParsedDiff {
     let mut parsed = ParsedDiff::default();
-    let mut current_file: Option<String> = None;
+    let mut old_file: Option<String> = None;
+    let mut new_file: Option<String> = None;
     let mut in_hunk = false;
     let mut current_new_line: usize = 0;
 
@@ -67,19 +115,28 @@ fn parse_unified_diff(diff_text: &str) -> ParsedDiff {
 
         if line.starts_with("diff --git ") {
             in_hunk = false;
-            current_file = None;
+            old_file = None;
+            new_file = None;
             continue;
         }
 
-        if !in_hunk && line.starts_with("+++ ") {
-            if line == "+++ /dev/null" {
-                current_file = None;
-            } else if let Some(path) = line.strip_prefix("+++ b/") {
-                current_file = Some(normalize_posix_path(path));
-            } else if let Some(path) = line.strip_prefix("+++ ") {
-                current_file = Some(normalize_posix_path(path));
+        if !in_hunk {
+            if let Some(raw_old) = line.strip_prefix("--- ") {
+                old_file = if raw_old == "/dev/null" {
+                    None
+                } else {
+                    parse_diff_header_path(raw_old, "a/")
+                };
+                continue;
             }
-            continue;
+            if let Some(raw_new) = line.strip_prefix("+++ ") {
+                new_file = if raw_new == "/dev/null" {
+                    None
+                } else {
+                    parse_diff_header_path(raw_new, "b/")
+                };
+                continue;
+            }
         }
 
         if line.starts_with("@@ ") {
@@ -97,7 +154,7 @@ fn parse_unified_diff(diff_text: &str) -> ParsedDiff {
         }
 
         if let Some(added) = line.strip_prefix('+') {
-            if let Some(ref file) = current_file {
+            if let Some(ref file) = new_file {
                 parsed.added_lines.push(AddedLine {
                     file: file.clone(),
                     line: current_new_line,
@@ -106,7 +163,7 @@ fn parse_unified_diff(diff_text: &str) -> ParsedDiff {
             }
             current_new_line = current_new_line.saturating_add(1);
         } else if let Some(removed) = line.strip_prefix('-') {
-            if let Some(ref file) = current_file {
+            if let Some(file) = old_file.as_ref().or(new_file.as_ref()) {
                 parsed
                     .removed_lines
                     .entry(file.clone())
@@ -153,6 +210,7 @@ const SKIP_MARKERS: &[&str] = &[
 
 fn check_protected_paths(
     changed_files: &[String],
+    rename_sources: &[String],
     policy: &RiskPolicy,
     violations: &mut Vec<Violation>,
 ) -> Result<(), String> {
@@ -161,8 +219,12 @@ fn check_protected_paths(
     }
 
     let protected_globs = compile_globset(&policy.protected_paths).map_err(|e| e.to_string())?;
-    for file in changed_files {
+    let mut seen_paths = HashSet::new();
+    for file in changed_files.iter().chain(rename_sources.iter()) {
         let norm = normalize_posix_path(file);
+        if !seen_paths.insert(norm.clone()) {
+            continue;
+        }
         if is_immutable_protected_path(&norm) || protected_globs.is_match(&norm) {
             violations.push(Violation {
                 rule_id: "PROTECTED_PATH".to_string(),
@@ -459,15 +521,22 @@ fn check_custom_diff_rules(
     Ok(())
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct DiffFilePaths {
+    changed_files: Vec<String>,
+    rename_sources: Vec<String>,
+}
+
 fn run_static_checks_from_diff(
     changed_files: &[String],
+    rename_sources: &[String],
     diff_text: &str,
     policy: &RiskPolicy,
 ) -> Result<Vec<Violation>, String> {
     let parsed = parse_unified_diff(diff_text);
     let mut violations = Vec::new();
 
-    check_protected_paths(changed_files, policy, &mut violations)?;
+    check_protected_paths(changed_files, rename_sources, policy, &mut violations)?;
     check_anti_gaming(changed_files, &parsed, policy, &mut violations)?;
     check_secrets(&parsed, &mut violations)?;
     check_custom_diff_rules(&parsed, policy, &mut violations)?;
@@ -475,12 +544,38 @@ fn run_static_checks_from_diff(
     Ok(violations)
 }
 
-fn parse_changed_files_from_diff(diff_text: &str) -> Option<Vec<String>> {
+fn extract_rename_sources_from_diff(diff_text: &str) -> Vec<String> {
+    let mut sources = Vec::new();
+    let mut in_header = false;
+    for raw_line in diff_text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.starts_with("diff --git ") {
+            in_header = true;
+            continue;
+        }
+        if !in_header {
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            in_header = false;
+            continue;
+        }
+        if let Some(src) = line.strip_prefix("rename from ") {
+            if let Some(unquoted) = unquote_git_path(src) {
+                sources.push(normalize_posix_path(&unquoted));
+            }
+        }
+    }
+    sources
+}
+
+fn parse_changed_files_from_diff(diff_text: &str) -> Option<DiffFilePaths> {
     if diff_text.is_empty() {
-        return Some(Vec::new());
+        return Some(DiffFilePaths::default());
     }
 
     let mut files = Vec::new();
+    let mut rename_sources = Vec::new();
     let mut in_header = false;
     let mut pending_from_header: Option<String> = None;
 
@@ -516,6 +611,9 @@ fn parse_changed_files_from_diff(diff_text: &str) -> Option<Vec<String>> {
         if line.starts_with("@@ ") {
             files.push(pending_from_header.take()?);
             in_header = false;
+        } else if let Some(src) = line.strip_prefix("rename from ") {
+            let unquoted = unquote_git_path(src)?;
+            rename_sources.push(normalize_posix_path(&unquoted));
         } else if let Some(target) = line.strip_prefix("rename to ") {
             if target.starts_with('"') {
                 return None;
@@ -535,7 +633,10 @@ fn parse_changed_files_from_diff(diff_text: &str) -> Option<Vec<String>> {
         return None;
     }
 
-    Some(files)
+    Some(DiffFilePaths {
+        changed_files: files,
+        rename_sources,
+    })
 }
 
 fn is_hex_oid(s: &str) -> bool {
@@ -631,25 +732,27 @@ fn resolve_repo_root_fast() -> Result<PathBuf, String> {
     git::repo_root(Path::new(".")).map_err(|e| e.to_string())
 }
 
-fn fetch_scope_diff(repo: &Path, staged: bool) -> Result<(Vec<String>, String), String> {
+fn fetch_scope_diff(repo: &Path, staged: bool) -> Result<(Vec<String>, Vec<String>, String), String> {
     let diff_text = if staged {
         git::diff_staged(repo).map_err(|e| e.to_string())?
     } else {
         git::diff_working(repo).map_err(|e| e.to_string())?
     };
 
-    let changed_files = match parse_changed_files_from_diff(&diff_text) {
-        Some(files) => files,
+    let (changed_files, rename_sources) = match parse_changed_files_from_diff(&diff_text) {
+        Some(paths) => (paths.changed_files, paths.rename_sources),
         None => {
-            if staged {
+            let files = if staged {
                 git::changed_files_staged(repo).map_err(|e| e.to_string())?
             } else {
                 git::changed_files_working(repo).map_err(|e| e.to_string())?
-            }
+            };
+            let sources = extract_rename_sources_from_diff(&diff_text);
+            (files, sources)
         }
     };
 
-    Ok((changed_files, diff_text))
+    Ok((changed_files, rename_sources, diff_text))
 }
 
 /// Runs static Checks 1-4 (protected paths, anti-gaming, secrets, custom diff rules)
@@ -659,8 +762,8 @@ pub fn run_static_checks(
     policy: &RiskPolicy,
     staged: bool,
 ) -> Result<Vec<Violation>, String> {
-    let (changed_files, diff_text) = fetch_scope_diff(repo, staged)?;
-    run_static_checks_from_diff(&changed_files, &diff_text, policy)
+    let (changed_files, rename_sources, diff_text) = fetch_scope_diff(repo, staged)?;
+    run_static_checks_from_diff(&changed_files, &rename_sources, &diff_text, policy)
 }
 
 fn check_verified_receipt_with_diff(
@@ -752,8 +855,8 @@ pub fn evaluate_gate(
     };
 
     for is_staged in scopes {
-        let (changed_files, diff_text) = fetch_scope_diff(repo, is_staged)?;
-        for v in run_static_checks_from_diff(&changed_files, &diff_text, policy)? {
+        let (changed_files, rename_sources, diff_text) = fetch_scope_diff(repo, is_staged)?;
+        for v in run_static_checks_from_diff(&changed_files, &rename_sources, &diff_text, policy)? {
             let key = (v.rule_id.clone(), v.file.clone(), v.line, v.reason.clone());
             if seen.insert(key) {
                 violations.push(v);
@@ -1081,20 +1184,91 @@ mod tests {
                     rename to new.rs\n";
         assert_eq!(
             parse_changed_files_from_diff(diff),
-            Some(vec![
-                "src/lib.rs".to_string(),
-                "empty file.txt".to_string(),
-                "new.rs".to_string(),
-            ])
+            Some(DiffFilePaths {
+                changed_files: vec![
+                    "src/lib.rs".to_string(),
+                    "empty file.txt".to_string(),
+                    "new.rs".to_string(),
+                ],
+                rename_sources: vec!["old.rs".to_string()],
+            })
         );
+
+        let quoted_diff = "diff --git \"a/config/prod.toml\" \"b/other.toml\"\n\
+                           similarity index 100%\n\
+                           rename from \"config/prod.toml\"\n\
+                           rename to \"other.toml\"\n";
+        assert_eq!(parse_changed_files_from_diff(quoted_diff), None);
         assert_eq!(
-            parse_changed_files_from_diff("diff --git \"a/q.rs\" \"b/q.rs\"\n"),
-            None
+            extract_rename_sources_from_diff(quoted_diff),
+            vec!["config/prod.toml".to_string()]
         );
 
         let tmp = init_repo();
         let fast = resolve_head_sha_fast(tmp.path()).expect("fast head sha");
         let slow = git::head_sha(tmp.path()).expect("git head sha");
         assert_eq!(fast, slow);
+    }
+
+    #[test]
+    fn parse_unified_diff_attributes_deleted_and_renamed_removals_to_old_file() {
+        let deleted_diff = "diff --git a/tests/math_test.rs b/tests/math_test.rs\n\
+                            deleted file mode 100644\n\
+                            index 1111111..0000000\n\
+                            --- a/tests/math_test.rs\n\
+                            +++ /dev/null\n\
+                            @@ -1,3 +0,0 @@\n\
+                            -fn t() {\n\
+                            -    assert_eq!(1, 1);\n\
+                            -}\n";
+        let parsed_del = parse_unified_diff(deleted_diff);
+        assert!(parsed_del.added_lines.is_empty());
+        assert_eq!(
+            parsed_del
+                .removed_lines
+                .get("tests/math_test.rs")
+                .map(Vec::len),
+            Some(3)
+        );
+
+        let renamed_diff = "diff --git a/tests/math_test.rs b/src/helper.rs\n\
+                            similarity index 70%\n\
+                            rename from tests/math_test.rs\n\
+                            rename to src/helper.rs\n\
+                            --- a/tests/math_test.rs\n\
+                            +++ b/src/helper.rs\n\
+                            @@ -1,4 +1,3 @@\n\
+                             fn t() {\n\
+                            -    assert_eq!(1, 1);\n\
+                             }\n";
+        let parsed_ren = parse_unified_diff(renamed_diff);
+        assert_eq!(
+            parsed_ren
+                .removed_lines
+                .get("tests/math_test.rs")
+                .map(Vec::len),
+            Some(1)
+        );
+        assert!(!parsed_ren.removed_lines.contains_key("src/helper.rs"));
+    }
+
+    #[test]
+    fn rename_protected_source_blocks_without_double_counting_spec_limit() {
+        let diff = "diff --git a/config/prod.toml b/other.toml\n\
+                    similarity index 100%\n\
+                    rename from config/prod.toml\n\
+                    rename to other.toml\n";
+        let paths = parse_changed_files_from_diff(diff).unwrap();
+        let policy = RiskPolicy {
+            protected_paths: vec!["config/prod.toml".to_string()],
+            max_changed_files_without_spec: 1,
+            ..RiskPolicy::default()
+        };
+        let violations =
+            run_static_checks_from_diff(&paths.changed_files, &paths.rename_sources, diff, &policy)
+                .unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].rule_id, "PROTECTED_PATH");
+        assert_eq!(violations[0].file, "config/prod.toml");
     }
 }
