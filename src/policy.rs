@@ -24,7 +24,7 @@ pub struct Violation {
 #[serde(rename_all = "lowercase")]
 pub enum GateStatus {
     Pass,
-    Block,
+    Fail,
 }
 
 /// Structured report emitted by `bitelock gate` (supports text & JSON output).
@@ -40,7 +40,7 @@ impl GateReport {
         let status = if violations.is_empty() {
             GateStatus::Pass
         } else {
-            GateStatus::Block
+            GateStatus::Fail
         };
         Self { status, violations }
     }
@@ -386,15 +386,19 @@ mod tests {
     fn gate_report_status_matches_violations() {
         let pass = GateReport::from_violations(vec![]);
         assert_eq!(pass.status, GateStatus::Pass);
+        let pass_json: serde_json::Value = serde_json::to_value(&pass).unwrap();
+        assert_eq!(pass_json["status"], "pass");
 
-        let block = GateReport::from_violations(vec![Violation {
+        let fail = GateReport::from_violations(vec![Violation {
             rule_id: "r1".to_string(),
             file: "src/main.rs".to_string(),
             line: Some(12),
             reason: "bad".to_string(),
             fix_hint: "fix".to_string(),
         }]);
-        assert_eq!(block.status, GateStatus::Block);
+        assert_eq!(fail.status, GateStatus::Fail);
+        let fail_json: serde_json::Value = serde_json::to_value(&fail).unwrap();
+        assert_eq!(fail_json["status"], "fail");
     }
 
     #[test]

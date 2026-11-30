@@ -459,6 +459,199 @@ fn check_custom_diff_rules(
     Ok(())
 }
 
+fn run_static_checks_from_diff(
+    changed_files: &[String],
+    diff_text: &str,
+    policy: &RiskPolicy,
+) -> Result<Vec<Violation>, String> {
+    let parsed = parse_unified_diff(diff_text);
+    let mut violations = Vec::new();
+
+    check_protected_paths(changed_files, policy, &mut violations)?;
+    check_anti_gaming(changed_files, &parsed, policy, &mut violations)?;
+    check_secrets(&parsed, &mut violations)?;
+    check_custom_diff_rules(&parsed, policy, &mut violations)?;
+
+    Ok(violations)
+}
+
+fn parse_changed_files_from_diff(diff_text: &str) -> Option<Vec<String>> {
+    if diff_text.is_empty() {
+        return Some(Vec::new());
+    }
+
+    let mut files = Vec::new();
+    let mut in_header = false;
+    let mut pending_from_header: Option<String> = None;
+
+    for raw_line in diff_text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            if let Some(prev) = pending_from_header.take() {
+                files.push(prev);
+            } else if in_header {
+                // Previous diff header had an unresolved rename/copy without `rename to`.
+                return None;
+            }
+            if rest.starts_with('"') {
+                return None;
+            }
+            in_header = true;
+            if rest.starts_with("a/") && rest.len() >= 5 && rest.len() % 2 == 1 {
+                let half = (rest.len() - 1) / 2;
+                if rest.as_bytes().get(half) == Some(&b' ')
+                    && rest[half + 1..].starts_with("b/")
+                    && rest[2..half] == rest[half + 3..]
+                {
+                    pending_from_header = Some(normalize_posix_path(&rest[2..half]));
+                }
+            }
+            continue;
+        }
+
+        if !in_header {
+            continue;
+        }
+
+        if line.starts_with("@@ ") {
+            files.push(pending_from_header.take()?);
+            in_header = false;
+        } else if let Some(target) = line.strip_prefix("rename to ") {
+            if target.starts_with('"') {
+                return None;
+            }
+            pending_from_header = Some(normalize_posix_path(target));
+        } else if let Some(target) = line.strip_prefix("copy to ") {
+            if target.starts_with('"') {
+                return None;
+            }
+            pending_from_header = Some(normalize_posix_path(target));
+        }
+    }
+
+    if let Some(last) = pending_from_header.take() {
+        files.push(last);
+    } else if in_header {
+        return None;
+    }
+
+    Some(files)
+}
+
+fn is_hex_oid(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn resolve_git_dir_fast(repo: &Path) -> Option<PathBuf> {
+    let dot_git = repo.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    if dot_git.is_file() {
+        let raw = fs::read_to_string(&dot_git).ok()?;
+        let target = raw.trim().strip_prefix("gitdir:")?.trim();
+        let path = PathBuf::from(target);
+        return Some(if path.is_absolute() {
+            path
+        } else {
+            repo.join(path)
+        });
+    }
+    None
+}
+
+fn lookup_packed_ref(packed_path: &Path, ref_name: &str) -> Option<String> {
+    let content = fs::read_to_string(packed_path).ok()?;
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+            continue;
+        }
+        if let Some((oid, name)) = line.split_once(' ') {
+            if name == ref_name && is_hex_oid(oid) {
+                return Some(oid.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_head_sha_fast(repo: &Path) -> Option<String> {
+    if std::env::var_os("GIT_DIR").is_some() {
+        return None;
+    }
+    let git_dir = resolve_git_dir_fast(repo)?;
+    let head_raw = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let head = head_raw.trim();
+    if is_hex_oid(head) {
+        return Some(head.to_string());
+    }
+    let ref_name = head.strip_prefix("ref:")?.trim();
+    if ref_name.is_empty() {
+        return None;
+    }
+
+    let common_dir = fs::read_to_string(git_dir.join("commondir"))
+        .ok()
+        .map(|s| {
+            let p = PathBuf::from(s.trim());
+            if p.is_absolute() { p } else { git_dir.join(p) }
+        });
+
+    let mut candidate_dirs = vec![git_dir.clone()];
+    if let Some(common) = common_dir {
+        candidate_dirs.push(common);
+    }
+
+    for dir in &candidate_dirs {
+        if let Ok(oid_raw) = fs::read_to_string(dir.join(ref_name)) {
+            let oid = oid_raw.trim();
+            if is_hex_oid(oid) {
+                return Some(oid.to_string());
+            }
+        }
+        if let Some(oid) = lookup_packed_ref(&dir.join("packed-refs"), ref_name) {
+            return Some(oid);
+        }
+    }
+
+    None
+}
+
+fn resolve_repo_root_fast() -> Result<PathBuf, String> {
+    if std::env::var_os("GIT_DIR").is_none() && std::env::var_os("GIT_WORK_TREE").is_none() {
+        if let Ok(cwd) = std::env::current_dir() {
+            for ancestor in cwd.ancestors() {
+                if ancestor.join(".git").exists() {
+                    return Ok(ancestor.to_path_buf());
+                }
+            }
+        }
+    }
+    git::repo_root(Path::new(".")).map_err(|e| e.to_string())
+}
+
+fn fetch_scope_diff(repo: &Path, staged: bool) -> Result<(Vec<String>, String), String> {
+    let diff_text = if staged {
+        git::diff_staged(repo).map_err(|e| e.to_string())?
+    } else {
+        git::diff_working(repo).map_err(|e| e.to_string())?
+    };
+
+    let changed_files = match parse_changed_files_from_diff(&diff_text) {
+        Some(files) => files,
+        None => {
+            if staged {
+                git::changed_files_staged(repo).map_err(|e| e.to_string())?
+            } else {
+                git::changed_files_working(repo).map_err(|e| e.to_string())?
+            }
+        }
+    };
+
+    Ok((changed_files, diff_text))
+}
+
 /// Runs static Checks 1-4 (protected paths, anti-gaming, secrets, custom diff rules)
 /// without Check 5 (receipt verification), so `bitelock check` can validate before minting.
 pub fn run_static_checks(
@@ -466,30 +659,15 @@ pub fn run_static_checks(
     policy: &RiskPolicy,
     staged: bool,
 ) -> Result<Vec<Violation>, String> {
-    let changed_files = if staged {
-        git::changed_files_staged(repo).map_err(|e| e.to_string())?
-    } else {
-        git::changed_files_working(repo).map_err(|e| e.to_string())?
-    };
-
-    let diff_text = if staged {
-        git::diff_staged(repo).map_err(|e| e.to_string())?
-    } else {
-        git::diff_working(repo).map_err(|e| e.to_string())?
-    };
-
-    let parsed = parse_unified_diff(&diff_text);
-    let mut violations = Vec::new();
-
-    check_protected_paths(&changed_files, policy, &mut violations)?;
-    check_anti_gaming(&changed_files, &parsed, policy, &mut violations)?;
-    check_secrets(&parsed, &mut violations)?;
-    check_custom_diff_rules(&parsed, policy, &mut violations)?;
-
-    Ok(violations)
+    let (changed_files, diff_text) = fetch_scope_diff(repo, staged)?;
+    run_static_checks_from_diff(&changed_files, &diff_text, policy)
 }
 
-fn check_verified_receipt(repo: &Path, staged: bool) -> Result<Option<Violation>, String> {
+fn check_verified_receipt_with_diff(
+    repo: &Path,
+    staged: bool,
+    diff: &str,
+) -> Result<Option<Violation>, String> {
     let path = receipt_path(repo);
     let fix_hint =
         "Stage your changes (`git add ...`) and run `bitelock check` to mint a verified receipt."
@@ -532,13 +710,11 @@ fn check_verified_receipt(repo: &Path, staged: bool) -> Result<Option<Violation>
     };
 
     let expected_scope = if staged { "staged" } else { "working" };
-    let current_head = git::head_sha(repo).map_err(|e| e.to_string())?;
-    let diff = if staged {
-        git::diff_staged(repo).map_err(|e| e.to_string())?
-    } else {
-        git::diff_working(repo).map_err(|e| e.to_string())?
+    let current_head = match resolve_head_sha_fast(repo) {
+        Some(sha) => sha,
+        None => git::head_sha(repo).map_err(|e| e.to_string())?,
     };
-    let current_fingerprint = git::canonical_diff_sha256(&diff);
+    let current_fingerprint = git::canonical_diff_sha256(diff);
 
     if receipt.head != current_head
         || receipt.scope != expected_scope
@@ -576,13 +752,14 @@ pub fn evaluate_gate(
     };
 
     for is_staged in scopes {
-        for v in run_static_checks(repo, policy, is_staged)? {
+        let (changed_files, diff_text) = fetch_scope_diff(repo, is_staged)?;
+        for v in run_static_checks_from_diff(&changed_files, &diff_text, policy)? {
             let key = (v.rule_id.clone(), v.file.clone(), v.line, v.reason.clone());
             if seen.insert(key) {
                 violations.push(v);
             }
         }
-        if let Some(v) = check_verified_receipt(repo, is_staged)? {
+        if let Some(v) = check_verified_receipt_with_diff(repo, is_staged, &diff_text)? {
             let key = (v.rule_id.clone(), v.file.clone(), v.line, v.reason.clone());
             if seen.insert(key) {
                 violations.push(v);
@@ -595,7 +772,7 @@ pub fn evaluate_gate(
 
 /// CLI entrypoint for `bitelock gate`.
 pub fn run_gate(args: &GateArgs) -> u8 {
-    let repo = match git::repo_root(Path::new(".")) {
+    let repo = match resolve_repo_root_fast() {
         Ok(root) => root,
         Err(err) => {
             eprintln!("bitelock gate error: {err}");
@@ -649,7 +826,7 @@ pub fn run_gate(args: &GateArgs) -> u8 {
 
     match report.status {
         GateStatus::Pass => EXIT_PASS,
-        GateStatus::Block => EXIT_BLOCK,
+        GateStatus::Fail => EXIT_BLOCK,
     }
 }
 
@@ -868,9 +1045,9 @@ mod tests {
             ..RiskPolicy::default()
         };
 
-        // Missing receipt -> BLOCK
+        // Missing receipt -> FAIL
         let missing = evaluate_gate(dir, &policy, true, false).unwrap();
-        assert_eq!(missing.status, GateStatus::Block);
+        assert_eq!(missing.status, GateStatus::Fail);
         assert_eq!(missing.violations[0].rule_id, "RECEIPT_MISSING");
 
         // Mint receipt -> PASS
@@ -883,7 +1060,41 @@ mod tests {
         fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 3 }\n").unwrap();
         git(dir, &["add", "src/lib.rs"]);
         let tampered = evaluate_gate(dir, &policy, true, false).unwrap();
-        assert_eq!(tampered.status, GateStatus::Block);
+        assert_eq!(tampered.status, GateStatus::Fail);
         assert_eq!(tampered.violations[0].rule_id, "RECEIPT_MISMATCH");
+    }
+
+    #[test]
+    fn fast_diff_file_list_and_head_sha_match_git() {
+        let diff = "diff --git a/src/lib.rs b/src/lib.rs\n\
+                    index 1111111..2222222 100644\n\
+                    --- a/src/lib.rs\n\
+                    +++ b/src/lib.rs\n\
+                    @@ -1,0 +1,1 @@\n\
+                    +pub fn x() {}\n\
+                    diff --git a/empty file.txt b/empty file.txt\n\
+                    new file mode 100644\n\
+                    index 0000000..e69de29\n\
+                    diff --git a/old.rs b/new.rs\n\
+                    similarity index 100%\n\
+                    rename from old.rs\n\
+                    rename to new.rs\n";
+        assert_eq!(
+            parse_changed_files_from_diff(diff),
+            Some(vec![
+                "src/lib.rs".to_string(),
+                "empty file.txt".to_string(),
+                "new.rs".to_string(),
+            ])
+        );
+        assert_eq!(
+            parse_changed_files_from_diff("diff --git \"a/q.rs\" \"b/q.rs\"\n"),
+            None
+        );
+
+        let tmp = init_repo();
+        let fast = resolve_head_sha_fast(tmp.path()).expect("fast head sha");
+        let slow = git::head_sha(tmp.path()).expect("git head sha");
+        assert_eq!(fast, slow);
     }
 }
