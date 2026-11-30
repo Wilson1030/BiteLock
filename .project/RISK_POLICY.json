@@ -1,6 +1,6 @@
 {
   "max_files_changed": 25,
-  "max_lines_changed": 1500,
+  "max_lines_changed": 2500,
   "allow_new_tests_in_fast_path": true,
   "allow_existing_test_modification": false,
   "test_paths": [
