@@ -1,6 +1,6 @@
 # CODEMAP (bitelock)
 
-Files scanned: 39
+Files scanned: 42
 
 - `.gitignore`
 - `.project/00_PRD.md`
@@ -15,14 +15,16 @@ Files scanned: 39
 - `.project/tasks/T02.md`
 - `.project/tasks/T03.md`
 - `.project/tasks/T04.md`
+- `.project/tasks/T05.md`
 - `Cargo.lock`
 - `Cargo.toml`
 - `LICENSE`
+- `scripts/bench_gate.py`: `def locate_release_binary`, `def run_checked`, `def time_cmd_ms`, `def measure_median_ms`, `def main`
 - `src/adapters.rs`: `fn sha256_hex`, `fn run_init`, `fn paths_refer_to_same_dir`, `fn check_safety_valves`, `fn parse_agent_targets`, `fn write_file_ensuring_parent`, `fn upsert_managed_block`, `fn ensure_gitignore`, `fn pre_commit_hook_path`, `fn install_pre_commit_hook`, `fn link_or_copy`, `fn write_managed_copy`, `fn init_repo`, `mod tests`
 - `src/cli.rs`: `struct Cli`, `enum OutputFormat`, `enum Commands`, `struct InitArgs`, `struct GateArgs`, `impl GateArgs`, `struct CheckArgs`, `struct EvalArgs`, `struct PromoteArgs`, `struct DoctorArgs`, `mod tests`
 - `src/doctor.rs`: `fn run_doctor`, `fn parse_managed_copy_sha256`, `fn check_template_file`, `fn audit_repo`, `fn write_template`, `fn repair_repo`, `fn run_doctor_in`, `mod tests`
-- `src/eval.rs`: `fn run_eval`, `fn evaluate_artifacts`, `fn evaluate_directory`, `fn evaluate_file`, `fn check_spec_file`, `struct MarkdownSection`, `fn parse_markdown_sections`, `fn parse_heading`, `fn is_empty_or_placeholder_section`, `fn strip_markdown_prefix`, `fn is_placeholder_text`, `fn check_proof_of_bite_file`, `fn validate_proof_of_bite_content`, `fn validate_single_pob_block`, `fn parse_pob_field_line`, `fn display_path`, `fn print_report`, `mod tests`
-- `src/gate.rs`: `struct VerifiedReceipt`, `fn receipt_path`, `struct AddedLine`, `struct ParsedDiff`, `fn parse_hunk_new_start`, `fn parse_unified_diff`, `fn build_test_globset`, `fn is_assertion_line`, `fn check_protected_paths`, `fn check_anti_gaming`, `fn is_lockfile`, `fn shannon_entropy`, `fn is_high_entropy_secret_token`, `struct SecretCheckers`, `impl SecretCheckers`, `fn check_secrets`, `fn check_custom_diff_rules`, `fn run_static_checks`, `fn check_verified_receipt`, `fn evaluate_gate`, `fn run_gate`, `mod tests`
+- `src/eval.rs`: `fn run_eval`, `fn evaluate_artifacts`, `fn evaluate_directory`, `fn evaluate_file`, `fn check_spec_file`, `struct MarkdownSection`, `fn parse_markdown_sections`, `fn parse_heading`, `fn is_template_placeholder_line`, `fn is_empty_or_placeholder_section`, `fn strip_markdown_prefix`, `fn is_placeholder_text`, `fn check_proof_of_bite_file`, `fn validate_proof_of_bite_content`, `fn validate_single_pob_block`, `fn parse_pob_field_line`, `fn display_path`, `fn print_report`, `mod tests`
+- `src/gate.rs`: `struct VerifiedReceipt`, `fn receipt_path`, `struct AddedLine`, `struct ParsedDiff`, `fn parse_hunk_new_start`, `fn unquote_git_path`, `fn parse_diff_header_path`, `fn parse_unified_diff`, `fn build_test_globset`, `fn is_assertion_line`, `fn check_protected_paths`, `fn check_anti_gaming`, `fn is_lockfile`, `fn shannon_entropy`, `fn is_high_entropy_secret_token`, `struct SecretCheckers`, `impl SecretCheckers`, `fn check_secrets`, `fn check_custom_diff_rules`, `struct DiffFilePaths`, `fn run_static_checks_from_diff`, `fn extract_rename_sources_from_diff`, `fn parse_changed_files_from_diff`, `fn is_hex_oid`, `fn resolve_git_dir_fast`, `fn lookup_packed_ref`, `fn resolve_head_sha_fast`, `fn resolve_repo_root_fast`, `fn fetch_scope_diff`, `fn run_static_checks`, `fn check_verified_receipt_with_diff`, `fn evaluate_gate`, `fn run_gate`, `mod tests`
 - `src/git.rs`: `enum GitError`, `impl fmt`, `impl std`, `impl From`, `fn run_git`, `fn run_git_checked`, `fn is_git_repo`, `fn repo_root`, `fn head_sha`, `fn diff_staged`, `fn diff_working`, `fn parse_nul_paths`, `fn changed_files_staged`, `fn changed_files_working`, `fn has_staged_changes`, `fn canonical_diff_sha256`, `mod tests`
 - `src/main.rs`: `mod adapters`, `mod cli`, `mod doctor`, `mod eval`, `mod gate`, `mod git`, `mod policy`, `mod promote`, `mod runner`, `mod templates`, `fn run`, `fn main`
 - `src/policy.rs`: `struct Violation`, `enum GateStatus`, `struct GateReport`, `impl GateReport`, `struct CheckCommand`, `struct CustomDiffRule`, `fn default_max_changed_files_without_spec`, `struct RiskPolicy`, `impl Default for RiskPolicy`, `enum PolicyError`, `impl fmt`, `impl std`, `impl From`, `impl From`, `fn normalize_posix_path`, `fn is_immutable_protected_path`, `fn policy_edit_bypass_enabled`, `fn list_files_posix`, `fn compile_globset`, `impl RiskPolicy`, `mod tests`
@@ -41,3 +43,4 @@ Files scanned: 39
 - `templates/skills/interrogate.md`
 - `templates/skills/proof-of-bite.md`
 - `templates/skills/spec-hygiene.md`
+- `tests/adversarial_gate.rs`: `fn run_git`, `fn run_bitelock_with_env`, `fn run_bitelock`, `fn parse_json_stdout`, `fn has_rule`, `fn valid_spec_markdown`, `fn valid_progress_markdown`, `fn setup_initialized_repo`, `fn adversarial_protected_path_blocked`, `fn adversarial_policy_self_edit_blocked_even_if_removed_from_json`, `fn adversarial_test_skip_and_assertion_deletion_blocked`, `fn adversarial_post_test_one_char_edit_invalidates_receipt`, `fn adversarial_secret_blocked_zero_echo`, `fn adversarial_windows_backslash_path_bypass_blocked`, `fn adversarial_eval_rejects_prose_only_proof_of_bite`, `fn adversarial_zero_network_cargo_lock_and_dogfooding`, `fn adversarial_git_mv_protected_and_immutable_paths_blocked`, `fn adversarial_git_rm_test_file_assertion_deletion_blocked`, `fn adversarial_git_mv_test_file_with_deleted_assertion_blocked`
