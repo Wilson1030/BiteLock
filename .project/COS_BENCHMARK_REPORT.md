@@ -5,13 +5,16 @@
 ## 1. Orchestration & Parallelism Telemetry
 | Stage | Task ID | Tier / Model | Parallel Batch | Self-Heal Retries | Gate Status | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Stage 1 | T01 | `TIER_CORE` (`gemini-4-hydrogen` high) | Batch 1 (serial) | pending | pending | Core contract, CLI, policy, git, embedded templates |
+| Stage 1 | T01 | `TIER_CORE` (`gemini-4-hydrogen` high) | Batch 1 (serial) | 0 | PASS (`6b6ee8a`) | 20 files, 17 unit tests, 0 clippy warnings, 506 KB release binary, zero-network lock |
 
 ## 2. Context Hygiene & Routing Log
 - All workers receive only their targeted `--spec-file` (`.project/tasks/TXX.md`) and explicit `scope_files`.
+- Stage 1 `T01` ran strictly on `TIER_CORE` (`gemini-4-hydrogen` high) with zero Pro (`gemini-4-neon`) worker spend.
 
 ## 3. Verification & Self-Heal Effectiveness
-- (Populated after each stage gate.)
+- Stage 1: `git_gate.py gate` caught `MAX_LINES_EXCEEDED` (1774 lines due to auto-generated `Cargo.lock`) and Windows `subprocess.call` PATH lookup before `cargo_test`, `cargo_clippy`, `cargo_release`, and `zero_network_lock` all passed green. Worker required 0 code retries.
 
 ## 4. Friction Log & CoS Upgrade Proposals
-- (Populated honestly as bottlenecks occur.)
+- **Friction 1 (Lockfile line inflation):** `git_gate.py` counted auto-generated `Cargo.lock` lines (~500+ lines) toward `max_lines_changed`, triggering `MAX_LINES_EXCEEDED` on a greenfield crate init. *Candidate CoS upgrade:* allow excluding lockfiles (`Cargo.lock`, `package-lock.json`, `uv.lock`) from `max_lines_changed` in `RISK_POLICY.json` while still auditing them with custom rules.
+- **Friction 2 (Windows inherited `PATH` after fresh toolchain install):** Existing Orca daemon processes did not inherit the newly written registry User `PATH` for `~/.cargo/bin`, and Python `subprocess.call(['cargo', ...], env=env)` on Windows resolves executables against parent `PATH` unless `shutil.which('cargo', path=env['PATH'])` is used.
+- **Friction 3 (Stale localhost git proxy):** `cargo` index fetch in `T01` required bypassing a stale localhost git proxy (`--config http.proxy=''`).
