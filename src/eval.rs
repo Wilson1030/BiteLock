@@ -8,6 +8,12 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 const REQUIRED_SPEC_SECTIONS: [&str; 3] = ["Goal", "Scope", "Acceptance Criteria"];
+const SPEC_TEMPLATE_PLACEHOLDERS: [&str; 4] = [
+    "describe the concrete outcome this change or milestone must achieve.",
+    "list the exact files, modules, and behaviors included in this work, plus explicit non-goals.",
+    "criterion 1: observable behavior or invariant that can be tested.",
+    "criterion 2: verification command that passes with exit code 0.",
+];
 const REQUIRED_POB_FIELDS: [&str; 5] = [
     "Claim",
     "Command",
@@ -42,7 +48,7 @@ pub fn run_eval(args: &EvalArgs) -> u8 {
             print_report(&report, args.format);
             match report.status {
                 GateStatus::Pass => EXIT_PASS,
-                GateStatus::Block => EXIT_BLOCK,
+                GateStatus::Fail => EXIT_BLOCK,
             }
         }
         Err(err) => {
@@ -281,19 +287,26 @@ fn parse_heading(line: &str) -> Option<(usize, String)> {
     Some((hashes, title.to_string()))
 }
 
+fn is_template_placeholder_line(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    SPEC_TEMPLATE_PLACEHOLDERS.contains(&lower.as_str())
+}
+
 fn is_empty_or_placeholder_section(lines: &[&str]) -> bool {
-    let mut has_non_empty = false;
+    let mut has_real_content = false;
     for raw_line in lines {
         let cleaned = strip_markdown_prefix(raw_line);
         if cleaned.is_empty() {
             continue;
         }
-        has_non_empty = true;
+        if is_template_placeholder_line(cleaned) {
+            return true;
+        }
         if !is_placeholder_text(cleaned) {
-            return false;
+            has_real_content = true;
         }
     }
-    !has_non_empty || has_non_empty
+    !has_real_content
 }
 
 fn strip_markdown_prefix(line: &str) -> &str {
@@ -341,6 +354,10 @@ fn is_placeholder_text(text: &str) -> bool {
 
     let angle_re = ANGLE_RE.get_or_init(|| Regex::new(r"^<[^>]+>$").unwrap());
     if angle_re.is_match(trimmed) {
+        return true;
+    }
+
+    if is_template_placeholder_line(trimmed) {
         return true;
     }
 
@@ -475,14 +492,14 @@ fn print_report(report: &GateReport, format: OutputFormat) {
     match format {
         OutputFormat::Json => {
             let json = serde_json::to_string_pretty(report)
-                .unwrap_or_else(|_| "{\"status\":\"block\",\"violations\":[]}".to_string());
+                .unwrap_or_else(|_| "{\"status\":\"fail\",\"violations\":[]}".to_string());
             println!("{json}");
         }
         OutputFormat::Text => match report.status {
             GateStatus::Pass => {
                 println!("PASS: bitelock eval found 0 violations.");
             }
-            GateStatus::Block => {
+            GateStatus::Fail => {
                 println!(
                     "FAIL: bitelock eval found {} violation(s):",
                     report.violations.len()
@@ -555,7 +572,7 @@ mod tests {
         fs::write(project_dir.join("SPEC.md"), spec_with_placeholders).unwrap();
 
         let report = evaluate_artifacts(dir.path(), None).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert_eq!(report.violations.len(), 3);
         assert!(report
             .violations
@@ -564,10 +581,32 @@ mod tests {
     }
 
     #[test]
+    fn untouched_init_templates_block_spec_and_progress() {
+        let dir = TempDir::new().unwrap();
+        let project_dir = dir.path().join(".project");
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(project_dir.join("SPEC.md"), crate::templates::SPEC_MD).unwrap();
+        fs::write(project_dir.join("PROGRESS.md"), crate::templates::PROGRESS_MD).unwrap();
+
+        let report = evaluate_artifacts(dir.path(), None).unwrap();
+        assert_eq!(report.status, GateStatus::Fail);
+        let spec_violations: Vec<&Violation> = report
+            .violations
+            .iter()
+            .filter(|v| v.rule_id == "SPEC_SECTION_EMPTY")
+            .collect();
+        assert_eq!(spec_violations.len(), 3);
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.rule_id == "PROOF_OF_BITE_INCOMPLETE"));
+    }
+
+    #[test]
     fn missing_spec_blocks_with_spec_missing() {
         let dir = TempDir::new().unwrap();
         let report = evaluate_artifacts(dir.path(), None).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert_eq!(report.violations.len(), 1);
         assert_eq!(report.violations[0].rule_id, "SPEC_MISSING");
     }
@@ -583,7 +622,7 @@ mod tests {
         .unwrap();
 
         let report = evaluate_artifacts(dir.path(), Some(&report_path)).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert_eq!(report.violations.len(), 1);
         assert_eq!(report.violations[0].rule_id, "PROOF_OF_BITE_MISSING");
     }
@@ -606,7 +645,7 @@ mod tests {
         .unwrap();
 
         let report = evaluate_artifacts(dir.path(), None).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert_eq!(report.violations.len(), 1);
         assert_eq!(report.violations[0].rule_id, "PROOF_OF_BITE_INCOMPLETE");
         assert!(report.violations[0].reason.contains("Observed:"));
