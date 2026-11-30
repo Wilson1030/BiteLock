@@ -1,11 +1,12 @@
 # CODEMAP (bitelock)
 
-Files scanned: 38
+Files scanned: 39
 
 - `.gitignore`
 - `.project/00_PRD.md`
 - `.project/01_VERIFY_SPEC.md`
 - `.project/02_PROGRESS.md`
+- `.project/CODEMAP.md`
 - `.project/COS_BENCHMARK_REPORT.md`
 - `.project/DECISIONS.md`
 - `.project/RISK_POLICY.json`
@@ -17,16 +18,16 @@ Files scanned: 38
 - `Cargo.lock`
 - `Cargo.toml`
 - `LICENSE`
-- `src/adapters.rs`: `fn run_init`
+- `src/adapters.rs`: `fn sha256_hex`, `fn run_init`, `fn paths_refer_to_same_dir`, `fn check_safety_valves`, `fn parse_agent_targets`, `fn write_file_ensuring_parent`, `fn upsert_managed_block`, `fn ensure_gitignore`, `fn pre_commit_hook_path`, `fn install_pre_commit_hook`, `fn link_or_copy`, `fn write_managed_copy`, `fn init_repo`, `mod tests`
 - `src/cli.rs`: `struct Cli`, `enum OutputFormat`, `enum Commands`, `struct InitArgs`, `struct GateArgs`, `impl GateArgs`, `struct CheckArgs`, `struct EvalArgs`, `struct PromoteArgs`, `struct DoctorArgs`, `mod tests`
-- `src/doctor.rs`: `fn run_doctor`
-- `src/eval.rs`: `fn run_eval`
-- `src/gate.rs`: `fn run_gate`
+- `src/doctor.rs`: `fn run_doctor`, `fn parse_managed_copy_sha256`, `fn check_template_file`, `fn audit_repo`, `fn write_template`, `fn repair_repo`, `fn run_doctor_in`, `mod tests`
+- `src/eval.rs`: `fn run_eval`, `fn evaluate_artifacts`, `fn evaluate_directory`, `fn evaluate_file`, `fn check_spec_file`, `struct MarkdownSection`, `fn parse_markdown_sections`, `fn parse_heading`, `fn is_empty_or_placeholder_section`, `fn strip_markdown_prefix`, `fn is_placeholder_text`, `fn check_proof_of_bite_file`, `fn validate_proof_of_bite_content`, `fn validate_single_pob_block`, `fn parse_pob_field_line`, `fn display_path`, `fn print_report`, `mod tests`
+- `src/gate.rs`: `struct VerifiedReceipt`, `fn receipt_path`, `struct AddedLine`, `struct ParsedDiff`, `fn parse_hunk_new_start`, `fn parse_unified_diff`, `fn build_test_globset`, `fn is_assertion_line`, `fn check_protected_paths`, `fn check_anti_gaming`, `fn is_lockfile`, `fn shannon_entropy`, `fn is_high_entropy_secret_token`, `struct SecretCheckers`, `impl SecretCheckers`, `fn check_secrets`, `fn check_custom_diff_rules`, `fn run_static_checks`, `fn check_verified_receipt`, `fn evaluate_gate`, `fn run_gate`, `mod tests`
 - `src/git.rs`: `enum GitError`, `impl fmt`, `impl std`, `impl From`, `fn run_git`, `fn run_git_checked`, `fn is_git_repo`, `fn repo_root`, `fn head_sha`, `fn diff_staged`, `fn diff_working`, `fn parse_nul_paths`, `fn changed_files_staged`, `fn changed_files_working`, `fn has_staged_changes`, `fn canonical_diff_sha256`, `mod tests`
 - `src/main.rs`: `mod adapters`, `mod cli`, `mod doctor`, `mod eval`, `mod gate`, `mod git`, `mod policy`, `mod promote`, `mod runner`, `mod templates`, `fn run`, `fn main`
 - `src/policy.rs`: `struct Violation`, `enum GateStatus`, `struct GateReport`, `impl GateReport`, `struct CheckCommand`, `struct CustomDiffRule`, `fn default_max_changed_files_without_spec`, `struct RiskPolicy`, `impl Default for RiskPolicy`, `enum PolicyError`, `impl fmt`, `impl std`, `impl From`, `impl From`, `fn normalize_posix_path`, `fn is_immutable_protected_path`, `fn policy_edit_bypass_enabled`, `fn list_files_posix`, `fn compile_globset`, `impl RiskPolicy`, `mod tests`
-- `src/promote.rs`: `fn run_promote`
-- `src/runner.rs`: `fn run_check`
+- `src/promote.rs`: `fn run_promote`, `fn promote_rule`, `fn require_non_empty`, `fn locate_policy_file`, `fn write_atomic`, `mod tests`
+- `src/runner.rs`: `struct CheckFailure`, `struct CheckReport`, `fn format_utc_timestamp`, `fn bounded_failure_tail`, `fn run_single_check_command`, `fn write_receipt_atomic`, `fn execute_check`, `fn run_check`, `mod tests`
 - `src/templates.rs`: `mod tests`
 - `templates/PROTOCOL.md`
 - `templates/RISK_POLICY.json`
