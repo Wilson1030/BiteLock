@@ -2,15 +2,15 @@
   "commands": [
     {
       "name": "cargo_test",
-      "cmd": "cargo test"
+      "cmd": "{PYTHON} -c \"import os,pathlib,subprocess,sys; env=dict(os.environ); env['PATH']=str(pathlib.Path.home()/'.cargo'/'bin')+os.pathsep+env.get('PATH',''); sys.exit(subprocess.call(['cargo','test'],env=env))\""
     },
     {
       "name": "cargo_clippy",
-      "cmd": "cargo clippy --all-targets -- -D warnings"
+      "cmd": "{PYTHON} -c \"import os,pathlib,subprocess,sys; env=dict(os.environ); env['PATH']=str(pathlib.Path.home()/'.cargo'/'bin')+os.pathsep+env.get('PATH',''); sys.exit(subprocess.call(['cargo','clippy','--all-targets','--','-D','warnings'],env=env))\""
     },
     {
       "name": "cargo_release",
-      "cmd": "cargo build --release"
+      "cmd": "{PYTHON} -c \"import os,pathlib,subprocess,sys; env=dict(os.environ); env['PATH']=str(pathlib.Path.home()/'.cargo'/'bin')+os.pathsep+env.get('PATH',''); sys.exit(subprocess.call(['cargo','build','--release'],env=env))\""
     },
     {
       "name": "zero_network_lock",
