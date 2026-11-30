@@ -1,0 +1,42 @@
+# CODEMAP (bitelock)
+
+Files scanned: 38
+
+- `.gitignore`
+- `.project/00_PRD.md`
+- `.project/01_VERIFY_SPEC.md`
+- `.project/02_PROGRESS.md`
+- `.project/COS_BENCHMARK_REPORT.md`
+- `.project/DECISIONS.md`
+- `.project/RISK_POLICY.json`
+- `.project/VERIFY_COMMANDS.json`
+- `.project/tasks/T01.md`
+- `.project/tasks/T02.md`
+- `.project/tasks/T03.md`
+- `.project/tasks/T04.md`
+- `Cargo.lock`
+- `Cargo.toml`
+- `LICENSE`
+- `src/adapters.rs`: `fn run_init`
+- `src/cli.rs`: `struct Cli`, `enum OutputFormat`, `enum Commands`, `struct InitArgs`, `struct GateArgs`, `impl GateArgs`, `struct CheckArgs`, `struct EvalArgs`, `struct PromoteArgs`, `struct DoctorArgs`, `mod tests`
+- `src/doctor.rs`: `fn run_doctor`
+- `src/eval.rs`: `fn run_eval`
+- `src/gate.rs`: `fn run_gate`
+- `src/git.rs`: `enum GitError`, `impl fmt`, `impl std`, `impl From`, `fn run_git`, `fn run_git_checked`, `fn is_git_repo`, `fn repo_root`, `fn head_sha`, `fn diff_staged`, `fn diff_working`, `fn parse_nul_paths`, `fn changed_files_staged`, `fn changed_files_working`, `fn has_staged_changes`, `fn canonical_diff_sha256`, `mod tests`
+- `src/main.rs`: `mod adapters`, `mod cli`, `mod doctor`, `mod eval`, `mod gate`, `mod git`, `mod policy`, `mod promote`, `mod runner`, `mod templates`, `fn run`, `fn main`
+- `src/policy.rs`: `struct Violation`, `enum GateStatus`, `struct GateReport`, `impl GateReport`, `struct CheckCommand`, `struct CustomDiffRule`, `fn default_max_changed_files_without_spec`, `struct RiskPolicy`, `impl Default for RiskPolicy`, `enum PolicyError`, `impl fmt`, `impl std`, `impl From`, `impl From`, `fn normalize_posix_path`, `fn is_immutable_protected_path`, `fn policy_edit_bypass_enabled`, `fn list_files_posix`, `fn compile_globset`, `impl RiskPolicy`, `mod tests`
+- `src/promote.rs`: `fn run_promote`
+- `src/runner.rs`: `fn run_check`
+- `src/templates.rs`: `mod tests`
+- `templates/PROTOCOL.md`
+- `templates/RISK_POLICY.json`
+- `templates/project/DECISIONS.md`
+- `templates/project/PROGRESS.md`
+- `templates/project/SPEC.md`
+- `templates/project/TASK_TEMPLATE.md`
+- `templates/project/UNVERIFIED.md`
+- `templates/runners.json`
+- `templates/skills/handoff.md`
+- `templates/skills/interrogate.md`
+- `templates/skills/proof-of-bite.md`
+- `templates/skills/spec-hygiene.md`
