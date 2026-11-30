@@ -9,6 +9,8 @@
 | Stage 2 | T02 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`b8daacb`) | `src/gate.rs` + `src/runner.rs`, 0 conflicts |
 | Stage 2 | T03 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`2c29f98`) | `src/eval.rs` + `src/promote.rs`, 0 conflicts |
 | Stage 2 | T04 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`5becb8b`) | `src/adapters.rs` + `src/doctor.rs`, 0 conflicts |
+| Stage 3 | T05 | `TIER_CORE` (`gemini-4-hydrogen` high) | Batch 3 (serial) | 1 gate self-heal + 1 audit fix | PASS (`5a2c33f`) | 11 adversarial tests, `scripts/bench_gate.py`, 3.8x latency optimization |
+| Stage 3 | T05 Audit | `TIER_AUDIT` (`gemini-4-neon` high) -> `TIER_VERIFY` (`gemini-4-neon` medium) | Cold-start independent | N/A | FAIL -> PASS | Caught 2 real `git mv` / `git rm` security bypasses via live `/interrogate` probing |
 
 ## 2. Context Hygiene & Routing Log
 - All workers receive only their targeted `--spec-file` (`.project/tasks/TXX.md`) and explicit `scope_files`.
