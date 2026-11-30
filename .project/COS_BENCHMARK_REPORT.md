@@ -6,6 +6,9 @@
 | Stage | Task ID | Tier / Model | Parallel Batch | Self-Heal Retries | Gate Status | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Stage 1 | T01 | `TIER_CORE` (`gemini-4-hydrogen` high) | Batch 1 (serial) | 0 | PASS (`6b6ee8a`) | 20 files, 17 unit tests, 0 clippy warnings, 506 KB release binary, zero-network lock |
+| Stage 2 | T02 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`b8daacb`) | `src/gate.rs` + `src/runner.rs`, 0 conflicts |
+| Stage 2 | T03 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`2c29f98`) | `src/eval.rs` + `src/promote.rs`, 0 conflicts |
+| Stage 2 | T04 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`5becb8b`) | `src/adapters.rs` + `src/doctor.rs`, 0 conflicts |
 
 ## 2. Context Hygiene & Routing Log
 - All workers receive only their targeted `--spec-file` (`.project/tasks/TXX.md`) and explicit `scope_files`.
