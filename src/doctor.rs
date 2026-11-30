@@ -354,7 +354,7 @@ mod tests {
         fs::remove_file(&hook_path).unwrap();
 
         let report = run_doctor_in(tmp.path(), false).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert!(report
             .violations
             .iter()
@@ -392,7 +392,7 @@ mod tests {
         fs::write(&copy_path, stale).unwrap();
 
         let drifted = run_doctor_in(tmp.path(), false).unwrap();
-        assert_eq!(drifted.status, GateStatus::Block);
+        assert_eq!(drifted.status, GateStatus::Fail);
         assert!(drifted
             .violations
             .iter()
@@ -408,7 +408,7 @@ mod tests {
         fs::write(tmp.path().join(".project/RISK_POLICY.json"), "{ not valid json").unwrap();
 
         let report = run_doctor_in(tmp.path(), true).unwrap();
-        assert_eq!(report.status, GateStatus::Block);
+        assert_eq!(report.status, GateStatus::Fail);
         assert!(report
             .violations
             .iter()
