@@ -557,3 +557,111 @@ fn adversarial_zero_network_cargo_lock_and_dogfooding() {
     assert_eq!(eval_code, 0, "eval failed: {eval_out}\n{eval_err}");
     assert_eq!(parse_json_stdout(&eval_out)["status"], "pass");
 }
+
+#[test]
+fn adversarial_git_mv_protected_and_immutable_paths_blocked() {
+    let tmp = setup_initialized_repo();
+    let dir = tmp.path();
+
+    let policy_json = serde_json::json!({
+        "protected_paths": ["config/prod.toml"],
+        "test_paths": ["tests/**"],
+        "max_changed_files_without_spec": 5,
+        "checks": [],
+        "custom_diff_rules": []
+    });
+    fs::write(
+        dir.join(".project/RISK_POLICY.json"),
+        serde_json::to_string_pretty(&policy_json).unwrap(),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("config")).unwrap();
+    fs::write(dir.join("config/prod.toml"), "mode = \"production\"\n").unwrap();
+    run_git(dir, &["add", ".project/RISK_POLICY.json", "config/prod.toml"]);
+    run_git(dir, &["commit", "--no-verify", "-m", "commit protected config"]);
+
+    run_git(dir, &["mv", ".bitelock/PROTOCOL.md", "moved_protocol.md"]);
+    run_git(dir, &["mv", "config/prod.toml", "config/renamed.toml"]);
+
+    let (code, stdout, stderr) =
+        run_bitelock(dir, &["gate", "--staged", "--format", "json"]);
+    assert_eq!(
+        code, 1,
+        "git mv of protected/immutable paths must block: {stdout}\n{stderr}"
+    );
+    let report = parse_json_stdout(&stdout);
+    assert_eq!(report["status"], "fail");
+    let protected_files: Vec<&str> = report["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["rule_id"] == "PROTECTED_PATH")
+        .filter_map(|v| v["file"].as_str())
+        .collect();
+    assert!(
+        protected_files.contains(&".bitelock/PROTOCOL.md"),
+        "expected PROTECTED_PATH for .bitelock/PROTOCOL.md: {protected_files:?}"
+    );
+    assert!(
+        protected_files.contains(&"config/prod.toml"),
+        "expected PROTECTED_PATH for config/prod.toml: {protected_files:?}"
+    );
+}
+
+#[test]
+fn adversarial_git_rm_test_file_assertion_deletion_blocked() {
+    let tmp = setup_initialized_repo();
+    let dir = tmp.path();
+
+    run_git(dir, &["rm", "tests/math_test.rs"]);
+
+    let (code, stdout, stderr) =
+        run_bitelock(dir, &["gate", "--staged", "--format", "json"]);
+    assert_eq!(
+        code, 1,
+        "git rm of test file with assertions must block: {stdout}\n{stderr}"
+    );
+    let report = parse_json_stdout(&stdout);
+    assert_eq!(report["status"], "fail");
+    assert!(
+        report["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["rule_id"] == "ANTI_GAMING_ASSERTION_DELETED"
+                && v["file"] == "tests/math_test.rs"),
+        "expected ANTI_GAMING_ASSERTION_DELETED for tests/math_test.rs: {report}"
+    );
+}
+
+#[test]
+fn adversarial_git_mv_test_file_with_deleted_assertion_blocked() {
+    let tmp = setup_initialized_repo();
+    let dir = tmp.path();
+
+    run_git(dir, &["mv", "tests/math_test.rs", "src/helper.rs"]);
+    fs::write(
+        dir.join("src/helper.rs"),
+        "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n",
+    )
+    .unwrap();
+    run_git(dir, &["add", "src/helper.rs"]);
+
+    let (code, stdout, stderr) =
+        run_bitelock(dir, &["gate", "--staged", "--format", "json"]);
+    assert_eq!(
+        code, 1,
+        "git mv of test file with deleted assertion must block: {stdout}\n{stderr}"
+    );
+    let report = parse_json_stdout(&stdout);
+    assert_eq!(report["status"], "fail");
+    assert!(
+        report["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["rule_id"] == "ANTI_GAMING_ASSERTION_DELETED"
+                && v["file"] == "tests/math_test.rs"),
+        "expected ANTI_GAMING_ASSERTION_DELETED for tests/math_test.rs: {report}"
+    );
+}
