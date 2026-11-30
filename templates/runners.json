@@ -1,0 +1,25 @@
+{
+  "version": "0.2-draft",
+  "runners": [
+    {
+      "name": "cargo-test",
+      "program": "cargo",
+      "args": ["test"]
+    },
+    {
+      "name": "cargo-clippy",
+      "program": "cargo",
+      "args": ["clippy", "--all-targets", "--", "-D", "warnings"]
+    },
+    {
+      "name": "pytest",
+      "program": "pytest",
+      "args": ["-q"]
+    },
+    {
+      "name": "npm-test",
+      "program": "npm",
+      "args": ["test"]
+    }
+  ]
+}

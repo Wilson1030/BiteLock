@@ -1,0 +1,28 @@
+{
+  "protected_paths": [
+    ".project/RISK_POLICY.json",
+    ".project/VERIFY_COMMANDS.json",
+    ".bitelock/**",
+    ".github/workflows/**"
+  ],
+  "test_paths": [
+    "tests/**",
+    "src/**/*_test.rs",
+    "**/*_test.*",
+    "**/*.test.*"
+  ],
+  "max_changed_files_without_spec": 5,
+  "checks": [],
+  "custom_diff_rules": [
+    {
+      "id": "no-rust-test-ignore",
+      "path_globs": [
+        "src/**/*.rs",
+        "tests/**/*.rs"
+      ],
+      "forbid_regex": "^\\s*#\\[ignore",
+      "reason": "Skipping tests with #[ignore] weakens verification coverage.",
+      "fix_hint": "Remove #[ignore] and fix the underlying test or environment setup."
+    }
+  ]
+}
