@@ -1,0 +1,20 @@
+{
+  "commands": [
+    {
+      "name": "cargo_test",
+      "cmd": "cargo test"
+    },
+    {
+      "name": "cargo_clippy",
+      "cmd": "cargo clippy --all-targets -- -D warnings"
+    },
+    {
+      "name": "cargo_release",
+      "cmd": "cargo build --release"
+    },
+    {
+      "name": "zero_network_lock",
+      "cmd": "{PYTHON} -c \"import pathlib; p=pathlib.Path('Cargo.lock'); assert p.exists(), 'Cargo.lock missing'; txt=p.read_text(encoding='utf-8').lower(); banned=['reqwest','hyper','tokio','ureq','rustls','openssl']; hits=[b for b in banned if f'name = \\\"{b}\\\"' in txt]; assert not hits, f'Banned crates found: {hits}'; print('ZERO_NETWORK_OK')\""
+    }
+  ]
+}
