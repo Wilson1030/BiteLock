@@ -1,7 +1,889 @@
-use crate::cli::GateArgs;
-use crate::EXIT_ERROR;
+use crate::cli::{GateArgs, OutputFormat};
+use crate::git;
+use crate::policy::{
+    compile_globset, is_immutable_protected_path, normalize_posix_path,
+    policy_edit_bypass_enabled, GateReport, GateStatus, RiskPolicy, Violation,
+};
+use crate::{EXIT_BLOCK, EXIT_ERROR, EXIT_PASS};
+use globset::GlobSet;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 
-pub fn run_gate(_args: &GateArgs) -> u8 {
-    eprintln!("bitelock gate: stub awaiting T02 implementation");
-    EXIT_ERROR
+/// Relative path to the verification receipt minted by `bitelock check`.
+pub const RECEIPT_REL_PATH: &str = ".project/.verified_receipt.json";
+
+/// Receipt written by `bitelock check` and verified by `bitelock gate` (Check 5).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VerifiedReceipt {
+    pub head: String,
+    pub scope: String,
+    pub tree_fingerprint: String,
+    pub checks_passed: Vec<String>,
+    pub timestamp_utc: String,
+}
+
+/// Returns the path to `.project/.verified_receipt.json` inside `repo`.
+pub fn receipt_path(repo: &Path) -> PathBuf {
+    repo.join(".project").join(".verified_receipt.json")
+}
+
+#[derive(Debug, Clone)]
+struct AddedLine {
+    file: String,
+    line: usize,
+    content: String,
+}
+
+#[derive(Debug, Default)]
+struct ParsedDiff {
+    added_lines: Vec<AddedLine>,
+    removed_lines: HashMap<String, Vec<String>>,
+}
+
+fn parse_hunk_new_start(header: &str) -> Option<usize> {
+    // Format: @@ -old_start[,old_count] +new_start[,new_count] @@...
+    let plus_idx = header.find('+')?;
+    let rest = &header[plus_idx + 1..];
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    if end == 0 {
+        return None;
+    }
+    rest[..end].parse::<usize>().ok()
+}
+
+fn parse_unified_diff(diff_text: &str) -> ParsedDiff {
+    let mut parsed = ParsedDiff::default();
+    let mut current_file: Option<String> = None;
+    let mut in_hunk = false;
+    let mut current_new_line: usize = 0;
+
+    for raw_line in diff_text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+
+        if line.starts_with("diff --git ") {
+            in_hunk = false;
+            current_file = None;
+            continue;
+        }
+
+        if !in_hunk && line.starts_with("+++ ") {
+            if line == "+++ /dev/null" {
+                current_file = None;
+            } else if let Some(path) = line.strip_prefix("+++ b/") {
+                current_file = Some(normalize_posix_path(path));
+            } else if let Some(path) = line.strip_prefix("+++ ") {
+                current_file = Some(normalize_posix_path(path));
+            }
+            continue;
+        }
+
+        if line.starts_with("@@ ") {
+            if let Some(start) = parse_hunk_new_start(line) {
+                in_hunk = true;
+                current_new_line = start;
+            } else {
+                in_hunk = false;
+            }
+            continue;
+        }
+
+        if !in_hunk {
+            continue;
+        }
+
+        if let Some(added) = line.strip_prefix('+') {
+            if let Some(ref file) = current_file {
+                parsed.added_lines.push(AddedLine {
+                    file: file.clone(),
+                    line: current_new_line,
+                    content: added.to_string(),
+                });
+            }
+            current_new_line = current_new_line.saturating_add(1);
+        } else if let Some(removed) = line.strip_prefix('-') {
+            if let Some(ref file) = current_file {
+                parsed
+                    .removed_lines
+                    .entry(file.clone())
+                    .or_default()
+                    .push(removed.to_string());
+            }
+        } else if line.starts_with(' ') {
+            current_new_line = current_new_line.saturating_add(1);
+        }
+    }
+
+    parsed
+}
+
+fn build_test_globset(policy: &RiskPolicy) -> Result<GlobSet, String> {
+    let mut patterns: Vec<String> = vec![
+        "tests/**".to_string(),
+        "*_test.*".to_string(),
+        "**/*_test.*".to_string(),
+        "*.test.*".to_string(),
+        "**/*.test.*".to_string(),
+        "*.spec.*".to_string(),
+        "**/*.spec.*".to_string(),
+    ];
+    patterns.extend(policy.test_paths.iter().cloned());
+    compile_globset(&patterns).map_err(|e| e.to_string())
+}
+
+fn is_assertion_line(line: &str) -> bool {
+    line.contains("assert") || line.contains("expect(") || line.contains("pytest.raises")
+}
+
+const SKIP_MARKERS: &[&str] = &[
+    "@pytest.mark.skip",
+    "@pytest.mark.xfail",
+    "pytest.skip(",
+    "unittest.skip",
+    "#[ignore]",
+    "test.skip(",
+    "it.skip(",
+    "describe.skip(",
+    "t.Skip(",
+];
+
+fn check_protected_paths(
+    changed_files: &[String],
+    policy: &RiskPolicy,
+    violations: &mut Vec<Violation>,
+) -> Result<(), String> {
+    if policy_edit_bypass_enabled() {
+        return Ok(());
+    }
+
+    let protected_globs = compile_globset(&policy.protected_paths).map_err(|e| e.to_string())?;
+    for file in changed_files {
+        let norm = normalize_posix_path(file);
+        if is_immutable_protected_path(&norm) || protected_globs.is_match(&norm) {
+            violations.push(Violation {
+                rule_id: "PROTECTED_PATH".to_string(),
+                file: norm,
+                line: None,
+                reason: "Modification to protected policy or configuration path is blocked"
+                    .to_string(),
+                fix_hint: "Revert edits to the protected path, or set BITELOCK_ALLOW_POLICY_EDIT=1 for authorized policy updates."
+                    .to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn check_anti_gaming(
+    changed_files: &[String],
+    parsed: &ParsedDiff,
+    policy: &RiskPolicy,
+    violations: &mut Vec<Violation>,
+) -> Result<(), String> {
+    let test_globs = build_test_globset(policy)?;
+
+    let mut added_assertions: HashMap<String, usize> = HashMap::new();
+    for added in &parsed.added_lines {
+        if !test_globs.is_match(&added.file) {
+            continue;
+        }
+        for marker in SKIP_MARKERS {
+            if added.content.contains(marker) {
+                violations.push(Violation {
+                    rule_id: "ANTI_GAMING_SKIP_MARKER".to_string(),
+                    file: added.file.clone(),
+                    line: Some(added.line),
+                    reason: format!("Added test skip/xfail marker '{marker}' in test file"),
+                    fix_hint: "Remove the skip/ignore/xfail marker and fix the underlying test or code."
+                        .to_string(),
+                });
+                break;
+            }
+        }
+        if is_assertion_line(&added.content) {
+            *added_assertions.entry(added.file.clone()).or_insert(0) += 1;
+        }
+    }
+
+    let mut removed_files: Vec<&String> = parsed.removed_lines.keys().collect();
+    removed_files.sort();
+    for file in removed_files {
+        if !test_globs.is_match(file) {
+            continue;
+        }
+        let removed_count = parsed.removed_lines[file]
+            .iter()
+            .filter(|line| is_assertion_line(line))
+            .count();
+        let added_count = added_assertions.get(file).copied().unwrap_or(0);
+        if removed_count > added_count {
+            violations.push(Violation {
+                rule_id: "ANTI_GAMING_ASSERTION_DELETED".to_string(),
+                file: file.clone(),
+                line: None,
+                reason: format!(
+                    "Net deletion of test assertions ({removed_count} removed, {added_count} added)"
+                ),
+                fix_hint: "Restore deleted assertions or add equivalent verification coverage."
+                    .to_string(),
+            });
+        }
+    }
+
+    if policy.max_changed_files_without_spec > 0
+        && changed_files.len() > policy.max_changed_files_without_spec
+    {
+        let has_spec = changed_files
+            .iter()
+            .any(|f| normalize_posix_path(f) == ".project/SPEC.md");
+        if !has_spec {
+            violations.push(Violation {
+                rule_id: "UNSPECCED_LARGE_EDIT".to_string(),
+                file: ".project/SPEC.md".to_string(),
+                line: None,
+                reason: format!(
+                    "Changed {} files (> max_changed_files_without_spec={}) without updating .project/SPEC.md",
+                    changed_files.len(),
+                    policy.max_changed_files_without_spec
+                ),
+                fix_hint: "Update .project/SPEC.md to document the change scope or split into smaller commits."
+                    .to_string(),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn is_lockfile(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with("/cargo.lock")
+        || lower == "cargo.lock"
+        || lower.ends_with("/package-lock.json")
+        || lower == "package-lock.json"
+        || lower.ends_with("/yarn.lock")
+        || lower == "yarn.lock"
+        || lower.ends_with("/pnpm-lock.yaml")
+        || lower == "pnpm-lock.yaml"
+}
+
+fn shannon_entropy(s: &str) -> f64 {
+    if s.is_empty() {
+        return 0.0;
+    }
+    let mut counts = [0usize; 256];
+    let bytes = s.as_bytes();
+    for &b in bytes {
+        counts[b as usize] += 1;
+    }
+    let len = bytes.len() as f64;
+    let mut entropy = 0.0;
+    for &count in &counts {
+        if count > 0 {
+            let p = (count as f64) / len;
+            entropy -= p * p.log2();
+        }
+    }
+    entropy
+}
+
+fn is_high_entropy_secret_token(token: &str) -> bool {
+    if token.len() < 24 || token.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if token.chars().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    let lower = token.to_ascii_lowercase();
+    if lower.starts_with("sha256-")
+        || lower.starts_with("sha512-")
+        || lower.starts_with("sha384-")
+        || lower.starts_with("sha1-")
+    {
+        return false;
+    }
+
+    let has_lower = token.chars().any(|c| c.is_ascii_lowercase());
+    let has_upper = token.chars().any(|c| c.is_ascii_uppercase());
+    let has_digit = token.chars().any(|c| c.is_ascii_digit());
+    let has_symbol = token
+        .chars()
+        .any(|c| !c.is_ascii_alphanumeric() && !c.is_whitespace());
+    let class_count = [has_lower, has_upper, has_digit, has_symbol]
+        .into_iter()
+        .filter(|&b| b)
+        .count();
+
+    class_count >= 3 && shannon_entropy(token) >= 4.2
+}
+
+struct SecretCheckers {
+    patterns: Vec<(&'static str, &'static str, Regex)>,
+    quoted_token: Regex,
+    assigned_token: Regex,
+}
+
+impl SecretCheckers {
+    fn new() -> Result<Self, String> {
+        let raw_patterns: &[(&str, &str, &str)] = &[
+            (
+                "SECRET_AWS_KEY",
+                "AWS access key ID detected in added line",
+                r"AKIA[0-9A-Z]{16}",
+            ),
+            (
+                "SECRET_OPENAI_KEY",
+                "OpenAI API key detected in added line",
+                r"sk-[A-Za-z0-9]{20,}",
+            ),
+            (
+                "SECRET_GITHUB_PAT",
+                "GitHub personal access token detected in added line",
+                r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
+            ),
+            (
+                "SECRET_PRIVATE_KEY",
+                "PEM private key header detected in added line",
+                r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+            ),
+            (
+                "SECRET_URL_CREDENTIALS",
+                "Embedded credentials in URL detected in added line",
+                r"://[^/\s:@]+:[^/\s:@]+@",
+            ),
+        ];
+
+        let mut patterns = Vec::with_capacity(raw_patterns.len());
+        for &(rule_id, desc, pat) in raw_patterns {
+            let re = Regex::new(pat).map_err(|e| format!("internal secret regex error: {e}"))?;
+            patterns.push((rule_id, desc, re));
+        }
+
+        let quoted_token = Regex::new(r#"["']([^"'\s]{24,})["']"#)
+            .map_err(|e| format!("internal quoted token regex error: {e}"))?;
+        let assigned_token = Regex::new(r#"(?:=|:)\s*([A-Za-z0-9_+/=-]{24,})"#)
+            .map_err(|e| format!("internal assigned token regex error: {e}"))?;
+
+        Ok(Self {
+            patterns,
+            quoted_token,
+            assigned_token,
+        })
+    }
+}
+
+fn check_secrets(parsed: &ParsedDiff, violations: &mut Vec<Violation>) -> Result<(), String> {
+    let checkers = SecretCheckers::new()?;
+    let fix_hint =
+        "Remove the secret from source control and use environment variables or a secret manager."
+            .to_string();
+
+    for added in &parsed.added_lines {
+        let mut matched_builtin = false;
+        for (rule_id, desc, re) in &checkers.patterns {
+            if re.is_match(&added.content) {
+                violations.push(Violation {
+                    rule_id: (*rule_id).to_string(),
+                    file: added.file.clone(),
+                    line: Some(added.line),
+                    reason: (*desc).to_string(),
+                    fix_hint: fix_hint.clone(),
+                });
+                matched_builtin = true;
+                break;
+            }
+        }
+        if matched_builtin || is_lockfile(&added.file) {
+            continue;
+        }
+
+        let mut flagged_entropy = false;
+        for cap in checkers.quoted_token.captures_iter(&added.content) {
+            if let Some(m) = cap.get(1) {
+                if is_high_entropy_secret_token(m.as_str()) {
+                    flagged_entropy = true;
+                    break;
+                }
+            }
+        }
+        if !flagged_entropy {
+            for cap in checkers.assigned_token.captures_iter(&added.content) {
+                if let Some(m) = cap.get(1) {
+                    if is_high_entropy_secret_token(m.as_str()) {
+                        flagged_entropy = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if flagged_entropy {
+            violations.push(Violation {
+                rule_id: "SECRET_HIGH_ENTROPY".to_string(),
+                file: added.file.clone(),
+                line: Some(added.line),
+                reason: "High-entropy secret-like token detected in added line".to_string(),
+                fix_hint: fix_hint.clone(),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn check_custom_diff_rules(
+    parsed: &ParsedDiff,
+    policy: &RiskPolicy,
+    violations: &mut Vec<Violation>,
+) -> Result<(), String> {
+    for rule in &policy.custom_diff_rules {
+        let globs = compile_globset(&rule.path_globs).map_err(|e| e.to_string())?;
+        let re = Regex::new(&rule.forbid_regex)
+            .map_err(|e| format!("invalid regex in rule '{}': {e}", rule.id))?;
+        for added in &parsed.added_lines {
+            if globs.is_match(&added.file) && re.is_match(&added.content) {
+                violations.push(Violation {
+                    rule_id: rule.id.clone(),
+                    file: added.file.clone(),
+                    line: Some(added.line),
+                    reason: rule.reason.clone(),
+                    fix_hint: rule.fix_hint.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Runs static Checks 1-4 (protected paths, anti-gaming, secrets, custom diff rules)
+/// without Check 5 (receipt verification), so `bitelock check` can validate before minting.
+pub fn run_static_checks(
+    repo: &Path,
+    policy: &RiskPolicy,
+    staged: bool,
+) -> Result<Vec<Violation>, String> {
+    let changed_files = if staged {
+        git::changed_files_staged(repo).map_err(|e| e.to_string())?
+    } else {
+        git::changed_files_working(repo).map_err(|e| e.to_string())?
+    };
+
+    let diff_text = if staged {
+        git::diff_staged(repo).map_err(|e| e.to_string())?
+    } else {
+        git::diff_working(repo).map_err(|e| e.to_string())?
+    };
+
+    let parsed = parse_unified_diff(&diff_text);
+    let mut violations = Vec::new();
+
+    check_protected_paths(&changed_files, policy, &mut violations)?;
+    check_anti_gaming(&changed_files, &parsed, policy, &mut violations)?;
+    check_secrets(&parsed, &mut violations)?;
+    check_custom_diff_rules(&parsed, policy, &mut violations)?;
+
+    Ok(violations)
+}
+
+fn check_verified_receipt(repo: &Path, staged: bool) -> Result<Option<Violation>, String> {
+    let path = receipt_path(repo);
+    let fix_hint =
+        "Stage your changes (`git add ...`) and run `bitelock check` to mint a verified receipt."
+            .to_string();
+
+    if !path.is_file() {
+        return Ok(Some(Violation {
+            rule_id: "RECEIPT_MISSING".to_string(),
+            file: RECEIPT_REL_PATH.to_string(),
+            line: None,
+            reason: "Verification receipt .project/.verified_receipt.json is missing".to_string(),
+            fix_hint,
+        }));
+    }
+
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(err) => {
+            return Ok(Some(Violation {
+                rule_id: "RECEIPT_MISMATCH".to_string(),
+                file: RECEIPT_REL_PATH.to_string(),
+                line: None,
+                reason: format!("Unable to read verification receipt: {err}"),
+                fix_hint,
+            }));
+        }
+    };
+
+    let receipt: VerifiedReceipt = match serde_json::from_str(&raw) {
+        Ok(r) => r,
+        Err(err) => {
+            return Ok(Some(Violation {
+                rule_id: "RECEIPT_MISMATCH".to_string(),
+                file: RECEIPT_REL_PATH.to_string(),
+                line: None,
+                reason: format!("Verification receipt is malformed: {err}"),
+                fix_hint,
+            }));
+        }
+    };
+
+    let expected_scope = if staged { "staged" } else { "working" };
+    let current_head = git::head_sha(repo).map_err(|e| e.to_string())?;
+    let diff = if staged {
+        git::diff_staged(repo).map_err(|e| e.to_string())?
+    } else {
+        git::diff_working(repo).map_err(|e| e.to_string())?
+    };
+    let current_fingerprint = git::canonical_diff_sha256(&diff);
+
+    if receipt.head != current_head
+        || receipt.scope != expected_scope
+        || receipt.tree_fingerprint != current_fingerprint
+    {
+        return Ok(Some(Violation {
+            rule_id: "RECEIPT_MISMATCH".to_string(),
+            file: RECEIPT_REL_PATH.to_string(),
+            line: None,
+            reason: format!(
+                "Verification receipt does not match current {expected_scope} tree or HEAD"
+            ),
+            fix_hint,
+        }));
+    }
+
+    Ok(None)
+}
+
+/// Evaluates all 5 gate checks for the requested `staged` and/or `working` targets.
+pub fn evaluate_gate(
+    repo: &Path,
+    policy: &RiskPolicy,
+    staged: bool,
+    working: bool,
+) -> Result<GateReport, String> {
+    let mut violations = Vec::new();
+    let mut seen: HashSet<(String, String, Option<usize>, String)> = HashSet::new();
+
+    let scopes: Vec<bool> = match (staged, working) {
+        (true, true) => vec![true, false],
+        (true, false) => vec![true],
+        (false, true) => vec![false],
+        (false, false) => vec![true],
+    };
+
+    for is_staged in scopes {
+        for v in run_static_checks(repo, policy, is_staged)? {
+            let key = (v.rule_id.clone(), v.file.clone(), v.line, v.reason.clone());
+            if seen.insert(key) {
+                violations.push(v);
+            }
+        }
+        if let Some(v) = check_verified_receipt(repo, is_staged)? {
+            let key = (v.rule_id.clone(), v.file.clone(), v.line, v.reason.clone());
+            if seen.insert(key) {
+                violations.push(v);
+            }
+        }
+    }
+
+    Ok(GateReport::from_violations(violations))
+}
+
+/// CLI entrypoint for `bitelock gate`.
+pub fn run_gate(args: &GateArgs) -> u8 {
+    let repo = match git::repo_root(Path::new(".")) {
+        Ok(root) => root,
+        Err(err) => {
+            eprintln!("bitelock gate error: {err}");
+            return EXIT_ERROR;
+        }
+    };
+
+    let policy = match RiskPolicy::load(&repo) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("bitelock gate error: {err}");
+            return EXIT_ERROR;
+        }
+    };
+
+    let (staged, working) = args.effective_targets();
+    let report = match evaluate_gate(&repo, &policy, staged, working) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("bitelock gate error: {err}");
+            return EXIT_ERROR;
+        }
+    };
+
+    match args.format {
+        OutputFormat::Json => match serde_json::to_string_pretty(&report) {
+            Ok(json) => println!("{json}"),
+            Err(err) => {
+                eprintln!("bitelock gate error: failed to serialize report: {err}");
+                return EXIT_ERROR;
+            }
+        },
+        OutputFormat::Text => {
+            if report.status == GateStatus::Pass {
+                println!("PASS: bitelock gate passed with 0 violations.");
+            } else {
+                println!(
+                    "BLOCKED: bitelock gate found {} violation(s):",
+                    report.violations.len()
+                );
+                for v in &report.violations {
+                    let loc = match v.line {
+                        Some(l) => format!("{}:{}", v.file, l),
+                        None => v.file.clone(),
+                    };
+                    println!("  [{}] {} - {} | fix: {}", v.rule_id, loc, v.reason, v.fix_hint);
+                }
+            }
+        }
+    }
+
+    match report.status {
+        GateStatus::Pass => EXIT_PASS,
+        GateStatus::Block => EXIT_BLOCK,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::{CheckCommand, CustomDiffRule};
+    use crate::runner;
+    use std::process::Command;
+    use std::sync::Mutex;
+    use tempfile::TempDir;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn init_repo() -> TempDir {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        git(dir, &["init"]);
+        git(dir, &["config", "user.name", "bitelock-test"]);
+        git(dir, &["config", "user.email", "test@bitelock.local"]);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("tests")).unwrap();
+        fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 1 }\n").unwrap();
+        fs::write(
+            dir.join("tests/basic_test.rs"),
+            "#[test]\nfn works() {\n    assert_eq!(1, 1);\n    assert!(true);\n}\n",
+        )
+        .unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-m", "initial"]);
+        tmp
+    }
+
+    #[test]
+    fn check1_blocks_protected_and_immutable_paths_unless_bypassed() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        std::env::remove_var(crate::policy::POLICY_EDIT_ENV_VAR);
+
+        let tmp = init_repo();
+        let dir = tmp.path();
+        fs::create_dir_all(dir.join(".bitelock")).unwrap();
+        fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+        fs::write(dir.join(".bitelock/RISK_POLICY.json"), "{}\n").unwrap();
+        fs::write(dir.join(".github/workflows/ci.yml"), "name: ci\n").unwrap();
+        git(dir, &["add", ".bitelock/RISK_POLICY.json", ".github/workflows/ci.yml"]);
+
+        let policy = RiskPolicy {
+            protected_paths: vec![r".github\workflows\**".to_string()],
+            ..RiskPolicy::default()
+        };
+
+        let violations = run_static_checks(dir, &policy, true).unwrap();
+        let protected: Vec<&Violation> = violations
+            .iter()
+            .filter(|v| v.rule_id == "PROTECTED_PATH")
+            .collect();
+        assert_eq!(protected.len(), 2);
+
+        std::env::set_var(crate::policy::POLICY_EDIT_ENV_VAR, "1");
+        let bypassed = run_static_checks(dir, &policy, true).unwrap();
+        std::env::remove_var(crate::policy::POLICY_EDIT_ENV_VAR);
+        assert!(bypassed.iter().all(|v| v.rule_id != "PROTECTED_PATH"));
+    }
+
+    #[test]
+    fn check2_blocks_skip_markers_and_net_assertion_deletions() {
+        let tmp = init_repo();
+        let dir = tmp.path();
+
+        fs::write(
+            dir.join("tests/basic_test.rs"),
+            "#[test]\n#[ignore]\nfn works() {\n    assert_eq!(1, 1);\n}\n",
+        )
+        .unwrap();
+        git(dir, &["add", "tests/basic_test.rs"]);
+
+        let policy = RiskPolicy::default();
+        let violations = run_static_checks(dir, &policy, true).unwrap();
+
+        assert!(violations.iter().any(|v| {
+            v.rule_id == "ANTI_GAMING_SKIP_MARKER"
+                && v.file == "tests/basic_test.rs"
+                && v.line == Some(2)
+        }));
+        assert!(violations
+            .iter()
+            .any(|v| v.rule_id == "ANTI_GAMING_ASSERTION_DELETED"));
+    }
+
+    #[test]
+    fn check2_blocks_unspecced_large_edit_without_spec() {
+        let tmp = init_repo();
+        let dir = tmp.path();
+
+        for i in 0..3 {
+            let p = dir.join(format!("src/f{i}.rs"));
+            fs::write(p, "pub fn f() {}\n").unwrap();
+        }
+        git(dir, &["add", "."]);
+
+        let policy = RiskPolicy {
+            max_changed_files_without_spec: 2,
+            ..RiskPolicy::default()
+        };
+        let violations = run_static_checks(dir, &policy, true).unwrap();
+        assert!(violations
+            .iter()
+            .any(|v| v.rule_id == "UNSPECCED_LARGE_EDIT"));
+
+        fs::create_dir_all(dir.join(".project")).unwrap();
+        fs::write(dir.join(".project/SPEC.md"), "# Spec\n").unwrap();
+        git(dir, &["add", ".project/SPEC.md"]);
+
+        let cleared = run_static_checks(dir, &policy, true).unwrap();
+        assert!(cleared
+            .iter()
+            .all(|v| v.rule_id != "UNSPECCED_LARGE_EDIT"));
+    }
+
+    #[test]
+    fn check3_secret_gate_zero_echo_and_ignores_sha256_hex() {
+        let tmp = init_repo();
+        let dir = tmp.path();
+
+        // Construct test secrets dynamically so we don't embed literal tokens in source.
+        let aws = format!("AKIA{}", "1234567890ABCDEF");
+        let openai = format!("sk-{}", "AbCdEfGhIjKlMnOpQrStUvWx");
+        let gh = format!("ghp_{}", "1234567890abcdefghijKLMNOP");
+        let pem = format!("-----BEGIN {}-----", "RSA PRIVATE KEY");
+        let db_url = format!("postgres://{}:{}@db.internal:5432/app", "admin", "s3cr3tPass");
+        let high_entropy = "aB3$kL9mN2pQ7rS5tU8vW1xY4zZ6";
+        let sha256_hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+        let content = format!(
+            "pub const AWS: &str = \"{aws}\";\n\
+             pub const OAI: &str = \"{openai}\";\n\
+             pub const GH: &str = \"{gh}\";\n\
+             pub const PEM: &str = \"{pem}\";\n\
+             pub const DB: &str = \"{db_url}\";\n\
+             pub const ENT: &str = \"{high_entropy}\";\n\
+             pub const OK_HASH: &str = \"{sha256_hex}\";\n"
+        );
+        fs::write(dir.join("src/lib.rs"), content).unwrap();
+        git(dir, &["add", "src/lib.rs"]);
+
+        let policy = RiskPolicy::default();
+        let violations = run_static_checks(dir, &policy, true).unwrap();
+        assert_eq!(violations.len(), 6);
+
+        let report = GateReport::from_violations(violations);
+        let serialized = serde_json::to_string_pretty(&report).unwrap();
+        for secret in [&aws, &openai, &gh, &pem, &db_url] {
+            assert!(
+                !serialized.contains(secret.as_str()),
+                "zero-echo violated for secret"
+            );
+        }
+        assert!(!serialized.contains(high_entropy));
+    }
+
+    #[test]
+    fn check4_custom_diff_rules_respects_posix_globs() {
+        let tmp = init_repo();
+        let dir = tmp.path();
+
+        fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { dbg!(1) }\n").unwrap();
+        fs::write(dir.join("README.md"), "dbg!(allowed_in_docs)\n").unwrap();
+        git(dir, &["add", "src/lib.rs", "README.md"]);
+
+        let policy = RiskPolicy {
+            custom_diff_rules: vec![CustomDiffRule {
+                id: "no-dbg".to_string(),
+                path_globs: vec![r"src\**\*.rs".to_string()],
+                forbid_regex: r"dbg!\(".to_string(),
+                reason: "Debug macro left in source".to_string(),
+                fix_hint: "Remove dbg!()".to_string(),
+            }],
+            ..RiskPolicy::default()
+        };
+
+        let violations = run_static_checks(dir, &policy, true).unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].rule_id, "no-dbg");
+        assert_eq!(violations[0].file, "src/lib.rs");
+        assert_eq!(violations[0].line, Some(1));
+    }
+
+    #[test]
+    fn check5_receipt_missing_then_valid_then_invalidated_by_1char_edit() {
+        let tmp = init_repo();
+        let dir = tmp.path();
+
+        fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 2 }\n").unwrap();
+        git(dir, &["add", "src/lib.rs"]);
+
+        let policy = RiskPolicy {
+            checks: vec![CheckCommand {
+                name: "echo_ok".to_string(),
+                cmd: "echo ok".to_string(),
+            }],
+            ..RiskPolicy::default()
+        };
+
+        // Missing receipt -> BLOCK
+        let missing = evaluate_gate(dir, &policy, true, false).unwrap();
+        assert_eq!(missing.status, GateStatus::Block);
+        assert_eq!(missing.violations[0].rule_id, "RECEIPT_MISSING");
+
+        // Mint receipt -> PASS
+        let check_report = runner::execute_check(dir, &policy, true).unwrap();
+        assert!(check_report.passed);
+        let valid = evaluate_gate(dir, &policy, true, false).unwrap();
+        assert_eq!(valid.status, GateStatus::Pass);
+
+        // 1-char post-check tamper -> RECEIPT_MISMATCH
+        fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 3 }\n").unwrap();
+        git(dir, &["add", "src/lib.rs"]);
+        let tampered = evaluate_gate(dir, &policy, true, false).unwrap();
+        assert_eq!(tampered.status, GateStatus::Block);
+        assert_eq!(tampered.violations[0].rule_id, "RECEIPT_MISMATCH");
+    }
 }
