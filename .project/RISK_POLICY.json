@@ -1,0 +1,17 @@
+{
+  "max_files_changed": 25,
+  "max_lines_changed": 1500,
+  "allow_new_tests_in_fast_path": true,
+  "allow_existing_test_modification": false,
+  "test_paths": [
+    "tests/**",
+    "src/**/*_test.rs",
+    "benchmarks/**/*.py"
+  ],
+  "protected_paths": [
+    ".project/RISK_POLICY.json",
+    ".project/VERIFY_COMMANDS.json",
+    ".github/workflows/**"
+  ],
+  "custom_diff_rules": []
+}
