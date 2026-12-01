@@ -343,7 +343,7 @@ pub fn init_repo(dir: &Path, args: &InitArgs) -> Result<Vec<String>, String> {
     let agent_targets = parse_agent_targets(&args.agents)?;
     let mut actions = Vec::new();
 
-    // 1. Embedded .bitelock/ assets (always released/updated)
+    // 1. Embedded .bitelock/ assets and operator-owned runner configuration. // CHANGED
     let protocol_path = dir.join(".bitelock").join("PROTOCOL.md");
     actions.push("write .bitelock/PROTOCOL.md".to_string());
     if !args.dry_run {
@@ -351,9 +351,40 @@ pub fn init_repo(dir: &Path, args: &InitArgs) -> Result<Vec<String>, String> {
     }
 
     let runners_path = dir.join(".bitelock").join("runners.json");
-    actions.push("write .bitelock/runners.json".to_string());
-    if !args.dry_run {
-        write_file_ensuring_parent(&runners_path, templates::RUNNERS_JSON)?;
+    // CHANGED: Seed the operator-owned file only when absent.
+    match fs::symlink_metadata(&runners_path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            actions.push("write .bitelock/runners.json".to_string());
+            if !args.dry_run {
+                use std::io::{ErrorKind, Write};
+                match fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&runners_path)
+                {
+                    Ok(mut file) => {
+                        file.write_all(templates::RUNNERS_JSON.as_bytes())
+                            .map_err(|error| {
+                                format!("failed to write {}: {error}", runners_path.display())
+                            })?
+                    }
+                    Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                    Err(error) => {
+                        return Err(format!(
+                            "failed to create {}: {error}",
+                            runners_path.display()
+                        ))
+                    }
+                }
+            }
+        }
+        Err(error) => {
+            return Err(format!(
+                "failed to inspect {}: {error}",
+                runners_path.display()
+            ))
+        }
     }
 
     for (name, body) in templates::SKILLS {
@@ -464,6 +495,23 @@ mod tests {
         assert!(tmp.path().join("CLAUDE.md").is_file());
         assert!(tmp.path().join(".agent/rules/bitelock.md").is_file());
         assert!(tmp.path().join(".cursor/rules/bitelock.mdc").is_file());
+    }
+
+    #[test]
+    fn init_creates_runner_template_once_and_preserves_existing_bytes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let args = InitArgs {
+            allow_non_git: true,
+            ..default_init_args()
+        };
+        let path = tmp.path().join(".bitelock/runners.json");
+        assert!(!path.exists());
+        init_repo(tmp.path(), &args).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), templates::RUNNERS_JSON.as_bytes());
+        let existing = b"{\r\n  \"version\": \"0.2-draft\", \"runners\": []\r\n}\r\n";
+        fs::write(&path, existing).unwrap();
+        init_repo(tmp.path(), &args).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), existing);
     }
 
     #[test]
