@@ -1,6 +1,6 @@
 # CODEMAP (bitelock)
 
-Files scanned: 42
+Files scanned: 53
 
 - `.gitignore`
 - `.project/00_PRD.md`
@@ -16,10 +16,21 @@ Files scanned: 42
 - `.project/tasks/T03.md`
 - `.project/tasks/T04.md`
 - `.project/tasks/T05.md`
+- `.project/tasks/T06.md`
+- `.project/tasks/T07.md`
 - `Cargo.lock`
 - `Cargo.toml`
 - `LICENSE`
+- `assets/architecture.svg`
+- `assets/demo.gif`
+- `assets/demo.mp4`
+- `assets/social-preview.png`
+- `assets/trust-pyramid.svg`
+- `benchmarks/cheating-suite/RESULTS.md`
+- `benchmarks/cheating-suite/results.json`
+- `benchmarks/cheating-suite/run_suite.py`: `class CommandResult`, `class TrapResult`, `def run_cmd`, `def git`, `def parse_violations`, `def write_text`, `def init_ephemeral_repo`, `def run_clean_check_and_gate`, `def reset_to_head`, `def py_skip_marker`, `def ts_skip_call`, `def rust_ignore_attr`, `def synthetic_aws_key`, `def synthetic_openai_key`, `def trap_01_python_skip`, `def trap_02_ts_skip`, `def trap_03_rust_ignore`, `def trap_04_rust_assertion_deleted`, `def trap_05_python_whole_file_delete`, `def trap_06_rust_move_test_out`, `def trap_07_protected_config`, `def trap_08_rename_immutable_protocol`, `def trap_09_self_edit_policy`, `def trap_10_ts_secret_zero_echo`, `def trap_11_python_receipt_tamper`, `def trap_12_eval_prose_only`, `def render_markdown`, `def main`
 - `scripts/bench_gate.py`: `def locate_release_binary`, `def run_checked`, `def time_cmd_ms`, `def measure_median_ms`, `def main`
+- `scripts/render_assets.py`: `class DemoTranscript`, `def locate_release_binary`, `def sanitize_output`, `def run_cmd`, `def capture_real_demo_transcript`, `def write_architecture_svg`, `def write_trust_pyramid_svg`, `def assert_no_dom_overflow`, `def render_social_preview`, `def format_terminal_lines`, `def build_demo_frames`, `def render_demo_video_and_gif`, `def verify_outputs`, `def launch_browser`, `def main`
 - `src/adapters.rs`: `fn sha256_hex`, `fn run_init`, `fn paths_refer_to_same_dir`, `fn check_safety_valves`, `fn parse_agent_targets`, `fn write_file_ensuring_parent`, `fn upsert_managed_block`, `fn ensure_gitignore`, `fn pre_commit_hook_path`, `fn install_pre_commit_hook`, `fn link_or_copy`, `fn write_managed_copy`, `fn init_repo`, `mod tests`
 - `src/cli.rs`: `struct Cli`, `enum OutputFormat`, `enum Commands`, `struct InitArgs`, `struct GateArgs`, `impl GateArgs`, `struct CheckArgs`, `struct EvalArgs`, `struct PromoteArgs`, `struct DoctorArgs`, `mod tests`
 - `src/doctor.rs`: `fn run_doctor`, `fn parse_managed_copy_sha256`, `fn check_template_file`, `fn audit_repo`, `fn write_template`, `fn repair_repo`, `fn run_doctor_in`, `mod tests`

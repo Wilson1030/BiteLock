@@ -11,6 +11,9 @@
 | Stage 2 | T04 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 2 (3-way parallel) | 0 | PASS (`5becb8b`) | `src/adapters.rs` + `src/doctor.rs`, 0 conflicts |
 | Stage 3 | T05 | `TIER_CORE` (`gemini-4-hydrogen` high) | Batch 3 (serial) | 1 gate self-heal + 1 audit fix | PASS (`5a2c33f`) | 11 adversarial tests, `scripts/bench_gate.py`, 3.8x latency optimization |
 | Stage 3 | T05 Audit | `TIER_AUDIT` (`gemini-4-neon` high) -> `TIER_VERIFY` (`gemini-4-neon` medium) | Cold-start independent | N/A | FAIL -> PASS | Caught 2 real `git mv` / `git rm` security bypasses via live `/interrogate` probing |
+| Stage 4 | T06 | `TIER_BUILD` (`gemini-4-hydrogen` medium) + 2× `TIER_RECON` (`pi / deepseek-flash`) | Batch 4 (2-way parallel) | 0 | PASS (`738bc63`) | 12/12 synthetic traps caught (0% FP) + 2 live sandbox captures |
+| Stage 4 | T07 | `TIER_BUILD` (`gemini-4-hydrogen` medium) | Batch 4 (2-way parallel) | 0 | PASS (`5e97d98`) | Editorial de-AI-ified assets (`demo.gif` 102 KB, `demo.mp4` 25.17s, 2 SVGs, `social-preview.png` 1280x640) |
+| Stage 4 | T06+T07 Verify | `TIER_VERIFY` (`gemini-4-neon` medium) | Cold-start combined | 1 rebase SHA pin | PASS | Single combined verifier covered both `T06` & `T07`; zero defects |
 
 ## 2. Context Hygiene & Routing Log
 - All workers receive only their targeted `--spec-file` (`.project/tasks/TXX.md`) and explicit `scope_files`.
