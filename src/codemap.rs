@@ -11,7 +11,11 @@ const EXCLUDED_DIRS: &[&str] = &["target", "node_modules", ".venv", "dist"];
 
 pub fn run_codemap(args: &CodemapArgs) -> u8 {
     let result = git::repo_root(Path::new("."))
-        .and_then(|root| write_map(&root, args.max_kb.saturating_mul(1024)).map_err(Into::into));
+        .map_err(|error| error.to_string()) // CHANGED
+        .and_then(|root| {
+            write_map(&root, args.max_kb.saturating_mul(1024)).map_err(|error| error.to_string())
+            // CHANGED
+        });
     match result {
         Ok(()) => {
             println!("Wrote {OUTPUT}");
@@ -135,6 +139,11 @@ impl Parsers {
         let python_strings = r#"#[^\r\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''"#;
         let backticks = r"\x60(?:\\(?s:.)|[^\x60\\])*\x60";
         let js_prefix = r"(?:(?:export|default|declare|abstract|async)[ \t]+)*";
+        // Match regex literals at common expression starts so division keeps its delimiters.
+        let js_regex_atom = r"\\[^\r\n]|\[(?:\\[^\r\n]|[^\\\]\r\n])*\]|[^*/\\\[\r\n]"; // CHANGED
+        let js_regex = format!(
+            r"(?:^[ \t]*|=>[ \t]*|=[ \t]*|\breturn[ \t]+)/(?:{js_regex_atom})(?:{js_regex_atom}|\*)*/[a-zA-Z]*"
+        ); // CHANGED
         let name = r"[\p{XID_Start}_$][\p{XID_Continue}$]*";
 
         Self {
@@ -145,10 +154,10 @@ impl Parsers {
                 r"(?m)^(?:async[ \t]+)?(?P<kind>def|class)[ \t]+(?P<name>{name})|{python_strings}|{strings}|[{{}}()\[\]]"
             )).unwrap(),
             javascript: Regex::new(&format!(
-                r"(?m)^[ \t]*{js_prefix}(?P<kind>class|function|interface|type|enum|namespace|module)[ \t*]+(?P<name>{name})|^[ \t]*{js_prefix}(?:const|let|var)[ \t]+(?P<binding>{name})[ \t]*(?::[^=\r\n]+)?=[ \t]*(?:async[ \t]+)?(?:function\b|(?:{name}|\([^)\r\n]*\))[ \t]*(?::[^=\r\n]+)?=>)|{c_comments}|{strings}|{backticks}|[{{}}()\[\]]"
+                r"(?m)(?:^[ \t]*|\bexport[ \t]+){js_prefix}(?P<kind>class|function|interface|type|enum|namespace|module)[ \t*]+(?P<name>{name})|^[ \t]*{js_prefix}(?:const|let|var)[ \t]+(?P<binding>{name})[ \t]*(?::[^=\r\n]+)?=[ \t]*(?:async[ \t]+)?(?:function\b|(?:{name}|\([^)\r\n]*\))[ \t]*(?::[^=\r\n]+)?=>)|{c_comments}|{strings}|{backticks}|{js_regex}|[{{}}()\[\]]" // CHANGED
             )).unwrap(),
             go: Regex::new(&format!(
-                r"(?m)^[ \t]*(?P<kind>package|func|type)[ \t]+(?P<name>{name})|^[ \t]*(?P<group>type[ \t]*\()|^[ \t]*(?P<group_name>{name})[ \t]+(?:struct|interface)\b|{c_comments}|{strings}|\x60[^\x60]*\x60|[{{}}()\[\]]"
+                r"(?m)^[ \t]*(?P<kind>package|func|type)[ \t]+(?P<name>{name})|^[ \t]*(?P<group>type[ \t]*\()|^[ \t]*(?P<group_name>{name})|{c_comments}|{strings}|\x60[^\x60]*\x60|[{{}}()\[\]]" // CHANGED
             )).unwrap(),
         }
     }
@@ -240,6 +249,37 @@ mod tests {
                 "{file}"
             );
         }
+    }
+
+    #[test]
+    fn renders_grouped_go_types_and_same_line_and_post_regex_js_exports() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, source) in [
+            (
+                "grouped.go",
+                "package widget\ntype (\n  Count int\n  Alias = int\n  Box struct{}\n)\n",
+            ),
+            (
+                "regex.mjs",
+                "const brace = /[{]/;\nexport function afterRegex() {}\n",
+            ),
+            (
+                "same_line.mjs",
+                "export function first() {} export function second() {}\n",
+            ),
+        ] {
+            fs::write(dir.path().join(file), source).unwrap();
+        }
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n",
+                "    grouped.go\n        package widget\n        type Count\n",
+                "        type Alias\n        type Box\n",
+                "    regex.mjs\n        function afterRegex\n",
+                "    same_line.mjs\n        function first\n        function second\n",
+            )
+        );
     }
 
     #[test]
