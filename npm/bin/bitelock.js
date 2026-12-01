@@ -4,6 +4,7 @@
 const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const http = require("node:http");
 const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
@@ -48,7 +49,8 @@ function runBinary(binPath, args) {
 
 function downloadBuffer(url, redirectsRemaining = 5) {
   return new Promise((resolve, reject) => {
-    const req = https.get(
+    const client = url.startsWith("http://") ? http : https;
+    const req = client.get(
       url,
       { headers: { "User-Agent": `bitelock-npm/${pkg.version}` } },
       (res) => {
@@ -97,20 +99,34 @@ function parseSha256(checksumText, archiveName) {
 function extractArchive(archivePath, destDir, ext) {
   if (ext === "tar.gz") {
     const res = spawnSync("tar", ["-xzf", archivePath, "-C", destDir], {
-      stdio: "inherit",
+      encoding: "utf8",
     });
+    if (res.error) {
+      throw new Error(`tar extraction failed to start: ${res.error.message}`);
+    }
     if (res.status !== 0) {
-      throw new Error(`tar extraction failed with exit code ${res.status}`);
+      const detail = (res.stderr || res.stdout || "").trim();
+      throw new Error(
+        `tar extraction failed with exit code ${res.status}${detail ? `: ${detail}` : ""}`
+      );
     }
   } else if (ext === "zip") {
-    const psCmd = `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`;
+    const escapedZip = archivePath.replace(/'/g, "''");
+    const escapedDest = destDir.replace(/'/g, "''");
+    const psCmd = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${escapedZip}', '${escapedDest}')`;
     const res = spawnSync(
       "powershell",
       ["-NoProfile", "-NonInteractive", "-Command", psCmd],
-      { stdio: "inherit" }
+      { encoding: "utf8" }
     );
+    if (res.error) {
+      throw new Error(`zip extraction failed to start powershell: ${res.error.message}`);
+    }
     if (res.status !== 0) {
-      throw new Error(`Expand-Archive failed with exit code ${res.status}`);
+      const detail = (res.stderr || res.stdout || "").trim();
+      throw new Error(
+        `zip extraction failed with exit code ${res.status}${detail ? `: ${detail}` : ""}`
+      );
     }
   } else {
     throw new Error(`Unsupported archive extension: ${ext}`);
@@ -121,7 +137,9 @@ async function ensureCachedBinary({ target, ext, bin }) {
   const tag = `v${pkg.version}`;
   const stem = `bitelock-${tag}-${target}`;
   const archiveName = `${stem}.${ext}`;
-  const cacheDir = path.join(os.homedir(), ".cache", "bitelock", tag, target);
+  const cacheDir =
+    process.env.BITELOCK_CACHE_DIR ||
+    path.join(os.homedir(), ".cache", "bitelock", tag, target);
   const cachedBin = path.join(cacheDir, bin);
 
   if (fs.existsSync(cachedBin)) {
