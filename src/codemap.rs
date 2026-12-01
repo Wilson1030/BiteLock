@@ -1,11 +1,12 @@
 use crate::cli::CodemapArgs;
 use crate::{git, EXIT_ERROR, EXIT_PASS};
-use regex::Regex;
-use std::borrow::Cow; // CHANGED
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::Path;
 use walkdir::{DirEntry, WalkDir};
+
+mod syntax; // CHANGED: Extract declarations from top-level syntax nodes.
 
 const OUTPUT: &str = ".project/CODEMAP.md";
 const EXCLUDED_DIRS: &[&str] = &["target", "node_modules", ".venv", "dist"];
@@ -92,19 +93,16 @@ fn render_map(root: &Path, max_bytes: usize) -> io::Result<String> {
     if !append(&mut map, "# Codemap\n\n", max_bytes) {
         return Ok(map);
     }
-    let parsers = Parsers::new();
     for (relative, entry) in entries {
-        let name: String = relative.chars().flat_map(char::escape_debug).collect();
+        let name = escape_controls(&relative); // CHANGED
         let suffix = if entry.file_type().is_dir() { "/" } else { "" };
         if !append(&mut map, &format!("    {name}{suffix}\n"), max_bytes) {
             break;
         }
-        if let Some(parser) = parsers.for_file(entry.path()) {
+        if let Some(language) = syntax::Language::from_path(entry.path()) {
             let bytes = fs::read(entry.path())?;
             if let Ok(source) = std::str::from_utf8(&bytes) {
-                // CHANGED: Mask literals before matching declarations.
-                let source = parser.source(source);
-                for symbol in symbols(parser.declarations, &source) {
+                for symbol in language.symbols(source) {
                     if !append(&mut map, &format!("        {symbol}\n"), max_bytes) {
                         return Ok(map);
                     }
@@ -127,261 +125,20 @@ fn append(map: &mut String, line: &str, max_bytes: usize) -> bool {
     false
 }
 
-struct Parsers {
-    rust: Regex,
-    python: Regex,
-    javascript: Regex,
-    js_lexer: JavaScriptLexer, // CHANGED
-    go: Regex,
-}
-
-// CHANGED: JS literals and JSX markup are opaque to declaration matching.
-struct SourceParser<'a> {
-    declarations: &'a Regex,
-    javascript: Option<(&'a JavaScriptLexer, bool)>,
-}
-
-impl SourceParser<'_> {
-    fn source<'a>(&self, source: &'a str) -> Cow<'a, str> {
-        match self.javascript {
-            Some((lexer, jsx)) => lexer.mask(source, jsx),
-            None => Cow::Borrowed(source),
+// CHANGED: Keep printable source and path characters and escape embedded line controls.
+fn escape_controls(value: &str) -> Cow<'_, str> {
+    if !value.chars().any(char::is_control) {
+        return Cow::Borrowed(value);
+    }
+    let mut escaped = String::new();
+    for character in value.chars() {
+        if character.is_control() {
+            escaped.extend(character.escape_debug());
+        } else {
+            escaped.push(character);
         }
     }
-}
-
-struct JavaScriptLexer {
-    code: Regex,
-    regex_literal: Regex,
-    jsx_start: Regex,
-    jsx_tag: Regex,
-    jsx_text: Regex,
-}
-
-enum JsxContext {
-    Tag,
-    Text,
-    Expression(usize),
-}
-
-impl JavaScriptLexer {
-    fn new(name: &str, comments: &str) -> Self {
-        let strings = r#""(?:\\(?:\r\n|(?s:.))|[^"\\\r\n])*"|'(?:\\(?:\r\n|(?s:.))|[^'\\\r\n])*'"#;
-        let backticks = r"\x60(?:\\(?s:.)|[^\x60\\])*\x60";
-        let regex_atom = r"\\[^\r\n]|\[(?:\\[^\r\n]|[^\\\]\r\n])*\]|[^*/\\\[\r\n]";
-        Self {
-            code: Regex::new(&format!(
-                r"{comments}|{strings}|{backticks}|\.{name}|{name}|=>|<<=?|<=|\+\+|--|[^\s]"
-            ))
-            .unwrap(),
-            regex_literal: Regex::new(&format!(
-                r"\A/(?:{regex_atom})(?:{regex_atom}|\*)*/[a-zA-Z]*"
-            ))
-            .unwrap(),
-            // A type parameter comma or default distinguishes a TSX generic arrow.
-            // A simple extends clause followed by parameters is also common.
-            jsx_start: Regex::new(&format!(
-                r"\A(?:<{name}\s*[,=]|<{name}\s+extends\s+(?:[^<>\r\n]|<[^<>\r\n]*>)+>\s*\([^)\r\n]*\)\s*(?::[^=\r\n]+)?=>|(?P<tag><(?:>|{name}[\s/>.:-])))"
-            ))
-            .unwrap(),
-            jsx_tag: Regex::new(r#""[^"]*"|'[^']*'|/>|[>{]"#).unwrap(),
-            jsx_text: Regex::new(r"</[^<>]*>|[<{]").unwrap(),
-        }
-    }
-
-    fn code_token<'a>(
-        &self,
-        source: &'a str,
-        at: usize,
-        expression_start: bool,
-    ) -> Option<(usize, &'a str)> {
-        let token = self.code.find_at(source, at)?;
-        let text = token.as_str();
-        if text == "/" && expression_start {
-            if let Some(literal) = self.regex_literal.find(&source[token.start()..]) {
-                return Some((token.start(), literal.as_str()));
-            }
-        }
-        Some((token.start(), text))
-    }
-
-    fn starts_jsx(&self, source: &str) -> bool {
-        self.jsx_start
-            .captures(source)
-            .is_some_and(|token| token.name("tag").is_some())
-    }
-
-    fn jsx_end(&self, source: &str, mut at: usize) -> usize {
-        let mut contexts = vec![JsxContext::Tag];
-        let mut expression_start = true;
-        while let Some(context) = contexts.last_mut() {
-            match context {
-                JsxContext::Tag | JsxContext::Text => {
-                    let lexer = match context {
-                        JsxContext::Tag => &self.jsx_tag,
-                        _ => &self.jsx_text,
-                    };
-                    let Some(token) = lexer.find_at(source, at) else {
-                        return source.len();
-                    };
-                    at = token.end();
-                    match token.as_str() {
-                        ">" => *context = JsxContext::Text,
-                        "<" => contexts.push(JsxContext::Tag),
-                        "{" => {
-                            contexts.push(JsxContext::Expression(0));
-                            expression_start = true;
-                        }
-                        close if close == "/>" || close.starts_with("</") => {
-                            contexts.pop();
-                            expression_start = false;
-                        }
-                        _ => {}
-                    }
-                }
-                JsxContext::Expression(depth) => {
-                    let Some((start, token)) = self.code_token(source, at, expression_start) else {
-                        return source.len();
-                    };
-                    at = start + token.len();
-                    match token {
-                        "{" => *depth += 1,
-                        "}" if *depth == 0 => {
-                            contexts.pop();
-                        }
-                        "}" => *depth -= 1,
-                        "<" if expression_start && self.starts_jsx(&source[start..]) => {
-                            contexts.push(JsxContext::Tag);
-                        }
-                        _ => {}
-                    }
-                    expression_start = js_expression_start(token, expression_start);
-                }
-            }
-        }
-        at
-    }
-
-    fn mask<'a>(&self, source: &'a str, jsx: bool) -> Cow<'a, str> {
-        let mut at = 0;
-        let mut expression_start = true;
-        let mut masked = None;
-        while let Some((start, token)) = self.code_token(source, at, expression_start) {
-            at = start + token.len();
-            let is_jsx =
-                jsx && token == "<" && expression_start && self.starts_jsx(&source[start..]);
-            if is_jsx {
-                at = self.jsx_end(source, at);
-            }
-            if is_jsx
-                || token.starts_with(['"', '\'', '\x60'])
-                || (token.starts_with('/') && token.len() > 1)
-            {
-                let bytes = masked.get_or_insert_with(|| source.as_bytes().to_vec());
-                // Keep line breaks and prevent matching across the masked token.
-                for byte in &mut bytes[start..at] {
-                    if !matches!(byte, b'\n' | b'\r') {
-                        *byte = b'.';
-                    }
-                }
-            }
-            expression_start = !is_jsx && js_expression_start(token, expression_start);
-        }
-        match masked {
-            Some(bytes) => Cow::Owned(String::from_utf8(bytes).expect("mask preserves UTF-8")),
-            None => Cow::Borrowed(source),
-        }
-    }
-}
-
-fn js_expression_start(token: &str, previous: bool) -> bool {
-    match token {
-        "return" | "throw" | "yield" | "case" | "typeof" | "void" | "delete" | "await" | "("
-        | "[" | "{" | "=" | "=>" | "," | ":" | "?" | ";" | "!" | "~" | "+" | "-" | "*" | "%"
-        | "&" | "|" | "^" | "<" | "<<" | "<<=" | "<=" | "/" => true,
-        "++" | "--" => previous,
-        _ if token.starts_with("//") || token.starts_with("/*") => previous,
-        _ => false,
-    }
-}
-
-impl Parsers {
-    fn new() -> Self {
-        let c_comments = r"//[^\r\n]*|/\*(?s:.*?)\*/";
-        let strings = r#""(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'"#;
-        let rust_strings = r##"(?:br|r)#+"(?s:.*?)"#+|"(?:\\(?s:.)|[^"\\])*"|'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\\r\n])'"##;
-        let python_strings = r#"#[^\r\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''"#;
-        let js_prefix = r"(?:(?:export|default|declare|abstract|async)[ \t]+)*";
-        let name = r"[\p{XID_Start}_$][\p{XID_Continue}$]*";
-
-        Self {
-            rust: Regex::new(&format!(
-                r#"(?m)^[ \t]*(?:pub(?:\([^)\r\n]+\))?[ \t]+)?(?:(?:async|unsafe|const|extern(?:[ \t]+"[^"\r\n]*")?)[ \t]+)*(?P<kind>mod|struct|enum|trait|fn)[ \t]+(?P<name>(?:r#)?{name})|{c_comments}|{rust_strings}|[{{}}()\[\]]"#
-            )).unwrap(),
-            python: Regex::new(&format!(
-                r"(?m)^(?:async[ \t]+)?(?P<kind>def|class)[ \t]+(?P<name>{name})|{python_strings}|{strings}|[{{}}()\[\]]"
-            )).unwrap(),
-            javascript: Regex::new(&format!(
-                r"(?m)(?:^[ \t]*|\bexport[ \t]+){js_prefix}(?P<kind>class|function|interface|type|enum|namespace|module)[ \t*]+(?P<name>{name})|^[ \t]*{js_prefix}(?:const|let|var)[ \t]+(?P<binding>{name})[ \t]*(?::[^=\r\n]+)?=[ \t]*(?:async[ \t]+)?(?:function\b|(?:{name}|\([^)\r\n]*\))[ \t]*(?::[^=\r\n]+)?=>)|[{{}}()\[\]]" // CHANGED
-            )).unwrap(),
-            js_lexer: JavaScriptLexer::new(name, c_comments), // CHANGED
-            go: Regex::new(&format!(
-                r"(?m)^[ \t]*(?P<kind>package|func|type)[ \t]+(?P<name>{name})|^[ \t]*(?P<group>type[ \t]*\()|^[ \t]*(?P<group_name>{name})|{c_comments}|{strings}|\x60[^\x60]*\x60|[{{}}()\[\]]" // CHANGED
-            )).unwrap(),
-        }
-    }
-
-    // CHANGED: Enable JSX markup recognition for JSX and TSX files.
-    fn for_file(&self, path: &Path) -> Option<SourceParser<'_>> {
-        let extension = path.extension()?.to_str()?;
-        let (declarations, javascript) = match extension {
-            "rs" => (&self.rust, None),
-            "py" | "pyi" => (&self.python, None),
-            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => (
-                &self.javascript,
-                Some((&self.js_lexer, matches!(extension, "jsx" | "tsx"))),
-            ),
-            "go" => (&self.go, None),
-            _ => return None,
-        };
-        Some(SourceParser {
-            declarations,
-            javascript,
-        })
-    }
-}
-
-fn symbols<'a>(parser: &'a Regex, source: &'a str) -> impl Iterator<Item = String> + 'a {
-    let mut depth = 0_usize;
-    let mut go_type_group = false;
-    parser.captures_iter(source).filter_map(move |token| {
-        match &token[0] {
-            "{" | "(" | "[" => depth += 1,
-            "}" | ")" | "]" => {
-                depth = depth.saturating_sub(1);
-                go_type_group &= depth > 0;
-            }
-            _ if token.name("group").is_some() => {
-                go_type_group = depth == 0;
-                depth += 1;
-            }
-            _ if go_type_group && depth == 1 => {
-                if let Some(name) = token.name("group_name") {
-                    return Some(format!("type {}", name.as_str()));
-                }
-            }
-            _ if depth == 0 => {
-                if let Some(name) = token.name("name") {
-                    return Some(format!("{} {}", &token["kind"], name.as_str()));
-                }
-                if let Some(name) = token.name("binding") {
-                    return Some(format!("function {}", name.as_str()));
-                }
-            }
-            _ => {}
-        }
-        None
-    })
+    Cow::Owned(escaped)
 }
 
 #[cfg(test)]
@@ -411,7 +168,6 @@ mod tests {
 
     #[test]
     fn extracts_top_level_symbols_in_each_language() {
-        let parsers = Parsers::new();
         let cases: &[(&str, &str, &[&str])] = &[
             ("lib.rs", "pub(crate) mod util {\n fn nested() {}\n}\npub struct Item;\n/*\nfn phantom() {}\n*/\npub async fn run() {}\n", &["mod util", "struct Item", "fn run"]),
             ("app.py", "\"\"\"\ndef phantom(): pass\n\"\"\"\nclass Thing:\n    def method(self): pass\nasync def café(): pass\n", &["class Thing", "def café"]),
@@ -420,10 +176,9 @@ mod tests {
             ("app.go", "package fixture\ntype (\n  Grouped struct {\n    Embedded struct {}\n  }\n)\ntype Item struct {}\nfunc (i Item) Method() {}\nfunc Start() {}\n", &["package fixture", "type Grouped", "type Item", "func Start"]),
         ];
         for &(file, source, expected) in cases {
-            let parser = parsers.for_file(Path::new(file)).unwrap();
-            let source = parser.source(source); // CHANGED
+            let language = syntax::Language::from_path(Path::new(file)).unwrap();
             assert_eq!(
-                symbols(parser.declarations, &source).collect::<Vec<_>>(), // CHANGED
+                language.symbols(source), // CHANGED
                 expected,
                 "{file}"
             );
@@ -530,7 +285,114 @@ const inline = <Leaf />; export function afterSelfClosing() {}
                 "    contexts.mjs\n        function matches\n",
                 "        function returned\n        function next\n",
                 "    types.ts\n        function afterAssertion\n",
-                "    view.tsx\n        function afterMarkup\n        function afterSelfClosing\n",
+                "    view.tsx\n        function generic\n        function afterMarkup\n        function afterSelfClosing\n",
+            ),
+        );
+    }
+
+    // CHANGED: Exercise all six independently reproduced failures through map rendering.
+    #[test]
+    fn renders_only_real_declarations_and_preserves_printable_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, source) in [
+            (
+                "bindings.mjs",
+                "export function seed() {} export const make = x => x;\n\
+                 export const collect = async()=>3;\nexport function ready() {}\n",
+            ),
+            ("it's.md", ""),
+            (
+                "nested.rs",
+                "/* outer\n    /* inner */\nfn phantom() {}\n*/\nfn actual() {}\n",
+            ),
+            (
+                "template.mjs",
+                "const message = \x60outer \x24{\x60export function phantom\x60}\x60;\n\
+                 export function visible() {}\n",
+            ),
+            (
+                "view.tsx",
+                "export default <section>export function imaginary</section>;\n\
+                 export function visible() {}\n",
+            ),
+        ] {
+            fs::write(dir.path().join(file), source).unwrap();
+        }
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n",
+                "    bindings.mjs\n        function seed\n        function make\n",
+                "        function collect\n        function ready\n",
+                "    it's.md\n",
+                "    nested.rs\n        fn actual\n",
+                "    template.mjs\n        function visible\n",
+                "    view.tsx\n        function visible\n",
+            ),
+        );
+    }
+
+    // CHANGED: A syntax error suppresses declarations for that file, including earlier ones.
+    #[test]
+    fn keeps_paths_for_incomplete_and_invalid_source() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, source) in [
+            (
+                "incomplete.go",
+                "package sample\nfunc First() {}\nfunc Broken(",
+            ),
+            (
+                "incomplete.mjs",
+                "export function first() {}\nconst broken = ;",
+            ),
+            ("incomplete.py", "def first(): pass\nclass Broken("),
+            ("incomplete.rs", "fn first() {}\nfn broken("),
+            (
+                "invalid.ts",
+                "export function first() {}\nexport interface Broken implements Missing {}",
+            ),
+        ] {
+            fs::write(dir.path().join(file), source).unwrap();
+        }
+        fs::write(dir.path().join("invalid_utf8.rs"), [0xff]).unwrap();
+        fs::write(dir.path().join("working.py"), "def still_listed(): pass\n").unwrap();
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n",
+                "    incomplete.go\n    incomplete.mjs\n    incomplete.py\n    incomplete.rs\n",
+                "    invalid.ts\n    invalid_utf8.rs\n    working.py\n        def still_listed\n",
+            ),
+        );
+    }
+
+    // CHANGED: Exercise ordinary nesting with native parser defaults and no stacker.
+    #[test]
+    fn extracts_root_items_from_deep_valid_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let grouped = format!("{}1{}", "(".repeat(64), ")".repeat(64));
+        let go_grouped = format!("{}1{}", "(".repeat(32), ")".repeat(32));
+        let jsx = format!("{}label{}", "<div>".repeat(64), "</div>".repeat(64));
+        for (file, source) in [
+            (
+                "deep.go",
+                format!("package sample\nfunc Value() int {{ return {go_grouped} }}\n"),
+            ),
+            ("deep.py", format!("def value():\n    return {grouped}\n")),
+            ("deep.rs", format!("fn value() -> i32 {{ {grouped} }}\n")),
+            (
+                "deep.tsx",
+                format!("export function Value() {{ return {jsx}; }}\n"),
+            ),
+        ] {
+            fs::write(dir.path().join(file), source).unwrap();
+        }
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n    deep.go\n        package sample\n        func Value\n",
+                "    deep.py\n        def value\n    deep.rs\n        fn value\n",
+                "    deep.tsx\n        function Value\n",
             ),
         );
     }
