@@ -393,8 +393,13 @@ fn task_fields<'a>(
 fn first_h1<'a>(lines: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut fence = None;
     let mut comment = false;
+    let mut block_tag = false; // CHANGED
     let mut paragraph = Vec::new();
     for raw in lines {
+        if block_tag {
+            block_tag = !raw.trim_matches([' ', '\t']).is_empty();
+            continue;
+        }
         let line = raw.trim_start_matches(' ');
         if raw.len() - line.len() >= 4 || line.starts_with('\t') {
             paragraph.clear();
@@ -417,17 +422,14 @@ fn first_h1<'a>(lines: impl Iterator<Item = &'a str>) -> Option<String> {
             paragraph.clear();
             continue;
         }
-        if let Some(title) = line.strip_prefix("# ").or_else(|| line.strip_prefix("#\t")) {
-            let title = title.trim();
-            let text = title.trim_end_matches('#');
-            if !text.is_empty() {
-                let title = if text.ends_with([' ', '\t']) {
-                    text.trim_end()
-                } else {
-                    title
-                };
-                return Some(title.to_owned());
-            }
+        // CHANGED: A CommonMark type 6 HTML block ends at a blank line.
+        if starts_block_tag(line) {
+            block_tag = true;
+            paragraph.clear();
+            continue;
+        }
+        if let Some(title) = atx_h1(line) {
+            return Some(title.to_owned());
         }
         if !paragraph.is_empty() && !line.is_empty() && line.trim_end().bytes().all(|b| b == b'=') {
             return Some(paragraph.join(" "));
@@ -439,6 +441,42 @@ fn first_h1<'a>(lines: impl Iterator<Item = &'a str>) -> Option<String> {
         }
     }
     None
+}
+
+fn starts_block_tag(line: &str) -> bool {
+    const BLOCK_TAGS: &str = concat!(
+        "address article aside base basefont blockquote body caption center col colgroup ",
+        "dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset ",
+        "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav ",
+        "noframes ol optgroup option p param search section summary table tbody td tfoot th ",
+        "thead title tr track ul"
+    );
+    let Some(tag) = line.strip_prefix("</").or_else(|| line.strip_prefix('<')) else {
+        return false;
+    };
+    let name_length = tag.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    let (name, rest) = tag.split_at(name_length);
+    let tag_boundary =
+        rest.is_empty() || rest.starts_with([' ', '\t', '>']) || rest.starts_with("/>");
+    tag_boundary
+        && BLOCK_TAGS
+            .split_ascii_whitespace()
+            .any(|tag| tag.eq_ignore_ascii_case(name))
+}
+
+fn atx_h1(line: &str) -> Option<&str> {
+    let title = line
+        .strip_prefix("# ")
+        .or_else(|| line.strip_prefix("#\t"))?
+        .trim();
+    let text = title.trim_end_matches('#');
+    if text.is_empty() {
+        None
+    } else if text.ends_with([' ', '\t']) {
+        Some(text.trim_end())
+    } else {
+        Some(title)
+    }
 }
 
 fn fence_width(line: &str) -> usize {
@@ -1097,6 +1135,30 @@ mod tests {
             "---\ndispatch: true\nscope_files: [\"a\"]\n---\n## No title"
         )
         .is_err());
+    }
+
+    #[test]
+    fn selects_the_markdown_h1_after_a_block_tag() {
+        let markdown = "---\ndispatch: true\nscope_files: [\"file.txt\"]\n---\n<div>\n# HTML block example\n</div>\n\n# Actual task title\n";
+        let task = parse_task("T44.md", markdown).unwrap().unwrap();
+        assert_eq!(task.title, "Actual task title");
+
+        let body = "  <SECTION class=\"sample\">\n</SECTION>\n# Still in HTML\n \t\nSetext title\n============";
+        assert_eq!(first_h1(body.lines()).as_deref(), Some("Setext title"));
+        let body = "<diversion example\n# Heading outside known block tags";
+        assert_eq!(
+            first_h1(body.lines()).as_deref(),
+            Some("Heading outside known block tags")
+        );
+    }
+
+    #[test]
+    fn rejects_a_task_whose_only_heading_shaped_line_is_in_html() {
+        let markdown = "---\ndispatch: true\nscope_files: [\"file.txt\"]\n---\n<div>\n# HTML block example\n</div>";
+        assert_eq!(
+            parse_task("T44.md", markdown).unwrap_err(),
+            RoutingError::Invalid("T44.md: expected an H1 after frontmatter".to_owned())
+        );
     }
 
     #[test]
