@@ -1,0 +1,26 @@
+{
+  "name": "bitelock",
+  "version": "0.1.0",
+  "description": "Zero-trust Rust verification gates for coding agents. No Proof-of-Bite, no git commit.",
+  "license": "MIT",
+  "bin": {
+    "bitelock": "bin/bitelock.js"
+  },
+  "files": [
+    "bin/bitelock.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai-agents",
+    "coding-agent",
+    "git-hooks",
+    "verification",
+    "rust",
+    "security",
+    "cli"
+  ],
+  "dependencies": {}
+}

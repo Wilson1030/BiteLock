@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: # CHANGED
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            ext: tar.gz
+            bin: bitelock
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            ext: tar.gz
+            bin: bitelock
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            ext: tar.gz
+            bin: bitelock
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            ext: tar.gz
+            bin: bitelock
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: zip
+            bin: bitelock.exe
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux aarch64 cross-linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Fetch Cargo dependencies from Cargo.lock
+        run: cargo fetch --locked --target ${{ matrix.target }}
+
+      - name: Build release binary
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --locked --offline --target ${{ matrix.target }}
+
+      - name: Package release archive and SHA-256 checksum
+        shell: python
+        env:
+          TAG_NAME: ${{ github.ref_name }} # CHANGED
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.ext }}
+          BIN_NAME: ${{ matrix.bin }}
+        run: |
+          import hashlib
+          import os
+          import re  # CHANGED
+          import shutil
+          import tarfile
+          import zipfile
+          from pathlib import Path
+
+          # Escape ref characters such as '/' to keep archive paths flat.
+          tag = re.sub(r"[^A-Za-z0-9.-]", lambda match: f"_{ord(match[0]):x}_", os.environ["TAG_NAME"])  # CHANGED
+          target = os.environ["TARGET"]
+          ext = os.environ["EXT"]
+          bin_name = os.environ["BIN_NAME"]
+
+          bin_path = Path("target") / target / "release" / bin_name
+          if not bin_path.is_file():
+              raise FileNotFoundError(f"Missing built binary: {bin_path}")
+          if bin_path.stat().st_size >= 5_242_880:
+              raise RuntimeError(f"Binary exceeds 5 MiB: {bin_path.stat().st_size}")
+
+          dist_dir = Path("dist")
+          dist_dir.mkdir(parents=True, exist_ok=True)
+          stem = f"bitelock-{tag}-{target}"
+          archive_path = dist_dir / f"{stem}.{ext}"
+
+          stage_dir = dist_dir / stem
+          stage_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(bin_path, stage_dir / bin_name)
+          for doc in ("LICENSE", "README.md"):
+              if Path(doc).is_file():
+                  shutil.copy2(doc, stage_dir / doc)
+
+          if ext == "tar.gz":
+              with tarfile.open(archive_path, "w:gz") as tf:
+                  tf.add(stage_dir, arcname=stem)
+          elif ext == "zip":
+              with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                  for item in sorted(stage_dir.rglob("*")):
+                      if item.is_file():
+                          zf.write(item, arcname=str(Path(stem) / item.relative_to(stage_dir)))
+          else:
+              raise ValueError(f"Unsupported extension: {ext}")
+
+          shutil.rmtree(stage_dir)
+
+          digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+          (dist_dir / f"{archive_path.name}.sha256").write_text(
+              f"{digest}  {archive_path.name}\n", encoding="utf-8"
+          )
+          print(f"Packaged {archive_path.name} ({digest})")
+
+      - name: Upload target artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS.txt
+        run: |
+          cd dist
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }} # CHANGED
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
