@@ -2,7 +2,7 @@ use crate::policy::normalize_posix_path;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// Errors produced when invoking the `git` CLI.
 #[derive(Debug)]
@@ -164,6 +164,129 @@ pub fn canonical_diff_sha256(diff_text: &str) -> String {
     hasher.update(canonical.as_bytes());
     let digest = hasher.finalize();
     digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Executes `git_exe` inside `dir` with `GIT_*` overrides stripped and network protocols disabled.
+pub fn run_git_sanitized(git_exe: &Path, dir: &Path, args: &[&str]) -> Result<Output, GitError> {
+    let mut cmd = Command::new(git_exe);
+    cmd.args(["--no-replace-objects", "-c", "protocol.allow=never", "-C"])
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::null());
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "");
+    cmd.output().map_err(GitError::from)
+}
+
+/// Runs `run_git_sanitized` and requires exit status 0, returning UTF-8 stdout.
+pub fn run_git_sanitized_checked(
+    git_exe: &Path,
+    dir: &Path,
+    args: &[&str],
+) -> Result<String, GitError> {
+    let out = run_git_sanitized(git_exe, dir, args)?;
+    if !out.status.success() {
+        return Err(GitError::CommandFailed {
+            args: args.iter().map(|s| (*s).to_string()).collect(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    String::from_utf8(out.stdout).map_err(|e| GitError::CommandFailed {
+        args: args.iter().map(|s| (*s).to_string()).collect(),
+        stderr: format!("non-UTF-8 git output: {e}"),
+    })
+}
+
+/// Strips Windows `\\?\` verbatim prefix from canonicalized paths so MSYS2 Git accepts them.
+pub fn strip_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = path.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+fn resolve_git_path(git_exe: &Path, repo: &Path, flag: &str) -> Result<PathBuf, String> {
+    let raw = run_git_sanitized_checked(git_exe, repo, &["rev-parse", flag])
+        .map_err(|e| e.to_string())?;
+    let trimmed = raw.trim_end_matches(['\r', '\n']);
+    if trimmed.is_empty() {
+        return Err(format!("git rev-parse {flag} returned empty path"));
+    }
+    let p = PathBuf::from(trimmed);
+    let joined = if p.is_absolute() { p } else { repo.join(p) };
+    joined
+        .canonicalize()
+        .map(strip_verbatim)
+        .map_err(|e| format!("failed to canonicalize {}: {e}", joined.display()))
+}
+
+/// Resolves and canonicalizes the common Git metadata directory for `repo`.
+pub fn common_git_dir(git_exe: &Path, repo: &Path) -> Result<PathBuf, String> {
+    resolve_git_path(git_exe, repo, "--git-common-dir")
+}
+
+/// Resolves and canonicalizes the worktree-specific Git metadata directory for `repo`.
+pub fn git_dir(git_exe: &Path, repo: &Path) -> Result<PathBuf, String> {
+    resolve_git_path(git_exe, repo, "--git-dir")
+}
+
+/// Returns the marker name if a merge, rebase, cherry-pick, revert, bisect, or sequencer op is active.
+pub fn has_in_progress_git_op(git_dir: &Path) -> Option<&'static str> {
+    const MARKERS: &[&str] = &[
+        "MERGE_HEAD",
+        "REBASE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "rebase-merge",
+        "rebase-apply",
+        "SEQUENCER_HEAD",
+        "sequencer",
+    ];
+    MARKERS
+        .iter()
+        .copied()
+        .find(|marker| std::fs::symlink_metadata(git_dir.join(marker)).is_ok())
+}
+
+/// Writes the current staged index as a Git tree object and returns its OID.
+pub fn write_tree(git_exe: &Path, repo: &Path) -> Result<String, String> {
+    let oid = run_git_sanitized_checked(git_exe, repo, &["write-tree"])
+        .map_err(|e| e.to_string())?;
+    let trimmed = oid.trim().to_string();
+    if !matches!(trimmed.len(), 40 | 64) || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("invalid tree OID from git write-tree: {trimmed:?}"));
+    }
+    Ok(trimmed)
+}
+
+/// Reads exact raw bytes of a Git blob object (`<rev>:<path>` or `<oid>`).
+pub fn cat_file_blob(git_exe: &Path, repo: &Path, spec: &str) -> Result<Vec<u8>, String> {
+    let out = run_git_sanitized(git_exe, repo, &["cat-file", "blob", spec])
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "git cat-file blob {spec} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(out.stdout)
 }
 
 #[cfg(test)]

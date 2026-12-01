@@ -1144,6 +1144,7 @@ mod tests {
             checks: vec![CheckCommand {
                 name: "echo_ok".to_string(),
                 cmd: "echo ok".to_string(),
+                args: None,
             }],
             ..RiskPolicy::default()
         };

@@ -36,6 +36,31 @@ pub enum Commands {
     Doctor(DoctorArgs),
     /// Generate a deterministic repository map in .project/CODEMAP.md
     Codemap(CodemapArgs), // CHANGED
+    /// Run a read-only scout over a committed subdirectory and update .project/BRIEF.md
+    Scout(ScoutArgs),
+    /// Dispatch opted-in tasks to isolated worktrees with bounded supervision
+    Dispatch(DispatchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ScoutArgs {
+    /// Repository-relative directory path to snapshot and review
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct DispatchArgs {
+    /// Preview task routing and scope checks without creating files or spawning processes
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Global worker runner ID override
+    #[arg(long)]
+    pub worker: Option<String>,
+
+    /// Per-task runner mappings (comma-separated TXX=id pairs)
+    #[arg(long)]
+    pub map: Vec<String>,
 }
 
 #[derive(Debug, Args)] // CHANGED
@@ -210,6 +235,34 @@ mod tests {
                 assert_eq!(args.regex, "dbg!\\(");
             }
             _ => panic!("expected Promote command"),
+        }
+    }
+
+    #[test]
+    fn parse_scout_and_dispatch_flags() {
+        let scout = Cli::try_parse_from(["bitelock", "scout", "src/sub"]).unwrap();
+        match scout.command {
+            Commands::Scout(args) => assert_eq!(args.path, PathBuf::from("src/sub")),
+            _ => panic!("expected Scout command"),
+        }
+
+        let dispatch = Cli::try_parse_from([
+            "bitelock",
+            "dispatch",
+            "--dry-run",
+            "--worker",
+            "local-w",
+            "--map",
+            "T01=w1,T02=w2",
+        ])
+        .unwrap();
+        match dispatch.command {
+            Commands::Dispatch(args) => {
+                assert!(args.dry_run);
+                assert_eq!(args.worker.as_deref(), Some("local-w"));
+                assert_eq!(args.map, vec!["T01=w1,T02=w2"]);
+            }
+            _ => panic!("expected Dispatch command"),
         }
     }
 }
