@@ -4,12 +4,7 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag name (e.g. v0.2.0)"
-        required: true
-        type: string
+  workflow_dispatch: # CHANGED
 
 permissions:
   contents: read
@@ -82,19 +77,21 @@ jobs:
       - name: Package release archive and SHA-256 checksum
         shell: python
         env:
-          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TAG_NAME: ${{ github.ref_name }} # CHANGED
           TARGET: ${{ matrix.target }}
           EXT: ${{ matrix.ext }}
           BIN_NAME: ${{ matrix.bin }}
         run: |
           import hashlib
           import os
+          import re  # CHANGED
           import shutil
           import tarfile
           import zipfile
           from pathlib import Path
 
-          tag = os.environ["TAG_NAME"]
+          # Escape ref characters such as '/' to keep archive paths flat.
+          tag = re.sub(r"[^A-Za-z0-9.-]", lambda match: f"_{ord(match[0]):x}_", os.environ["TAG_NAME"])  # CHANGED
           target = os.environ["TARGET"]
           ext = os.environ["EXT"]
           bin_name = os.environ["BIN_NAME"]
@@ -165,6 +162,7 @@ jobs:
       - name: Upload GitHub Release assets
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }} # CHANGED
           files: |
             dist/*.tar.gz
             dist/*.zip
