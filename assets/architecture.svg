@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Bitelock 5-layer architecture">
+  <defs>
+    <style>
+      .sans { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      .mono { font-family: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1099" height="519" rx="12" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="36" y="30" width="4" height="22" fill="#D96B27"/>
+  <text x="50" y="47" class="sans" font-size="16" font-weight="700" letter-spacing="0.06em" fill="#ECEFF4">BITELOCK ARCHITECTURE</text>
+  <text x="50" y="68" class="sans" font-size="13" fill="#8B949E">Five-layer zero-trust verification pipeline for coding agents</text>
+  <rect x="786" y="30" width="278" height="28" rx="4" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="925" y="48" text-anchor="middle" class="mono" font-size="11.5" fill="#8B949E">2.15 MB RUST  ·  0 NETWORK CRATES</text>
+  <line x1="36" y1="88" x2="1064" y2="88" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="36" y="108" width="1028" height="58" rx="6" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="58" y="142" class="mono" font-size="13" font-weight="700" fill="#D96B27">01</text>
+  <text x="94" y="142" class="sans" font-size="15" font-weight="600" fill="#ECEFF4">Skills &amp; Protocol</text>
+  <text x="1040" y="142" text-anchor="end" class="mono" font-size="12" fill="#8B949E">.bitelock/PROTOCOL.md  ·  interrogate  ·  spec-hygiene  ·  proof-of-bite  ·  handoff</text>
+  <line x1="550" y1="168" x2="550" y2="178" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="546,177 554,177 550,182" fill="#8B949E"/>
+  <rect x="36" y="186" width="1028" height="58" rx="6" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="58" y="220" class="mono" font-size="13" font-weight="700" fill="#D96B27">02</text>
+  <text x="94" y="220" class="sans" font-size="15" font-weight="600" fill="#ECEFF4">Shared Whiteboard</text>
+  <text x="1040" y="220" text-anchor="end" class="mono" font-size="12" fill="#8B949E">.project/SPEC.md  ·  PROGRESS.md  ·  DECISIONS.md  ·  RISK_POLICY.json</text>
+  <line x1="550" y1="246" x2="550" y2="256" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="546,255 554,255 550,260" fill="#8B949E"/>
+  <rect x="36" y="264" width="1028" height="58" rx="6" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="58" y="298" class="mono" font-size="13" font-weight="700" fill="#D96B27">03</text>
+  <text x="94" y="298" class="sans" font-size="15" font-weight="600" fill="#ECEFF4">Thin Multi-Agent Adapters</text>
+  <text x="1040" y="298" text-anchor="end" class="mono" font-size="12" fill="#8B949E">CLAUDE.md  ·  AGENTS.md  ·  .cursor/rules  ·  .agent/rules</text>
+  <line x1="550" y1="324" x2="550" y2="334" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="546,333 554,333 550,338" fill="#8B949E"/>
+  <rect x="36" y="342" width="1028" height="58" rx="6" fill="#16191F" stroke="#D96B27" stroke-width="1"/>
+  <rect x="36" y="342" width="4" height="58" rx="2" fill="#D96B27"/>
+  <text x="58" y="376" class="mono" font-size="13" font-weight="700" fill="#D96B27">04</text>
+  <text x="94" y="376" class="sans" font-size="15" font-weight="600" fill="#ECEFF4">Zero-Network Rust Hard Gate</text>
+  <text x="1040" y="376" text-anchor="end" class="mono" font-size="12" fill="#8B949E">bitelock gate / check / eval / promote  ·  &lt; 20ms pre-commit enforcement</text>
+  <line x1="550" y1="402" x2="550" y2="412" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="546,411 554,411 550,416" fill="#8B949E"/>
+  <rect x="36" y="420" width="1028" height="58" rx="6" fill="#16191F" stroke="#2A2F3A" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="58" y="454" class="mono" font-size="13" font-weight="700" fill="#8B949E">05</text>
+  <text x="94" y="454" class="sans" font-size="15" font-weight="600" fill="#8B949E">Optional Worktree Hybrid Dispatch</text>
+  <text x="1040" y="454" text-anchor="end" class="mono" font-size="12" fill="#8B949E">v0.2 isolated parallel workers  +  bounded self-heal</text>
+</svg>
