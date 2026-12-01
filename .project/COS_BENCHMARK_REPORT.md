@@ -1,83 +1,77 @@
 # CoS Architecture Benchmark Report (PED v3.1 Live Stress-Test)
 
-> Empirical telemetry and architecture evaluation across the `bitelock` v0.1 (`T01`–`T07`) and v0.2 (`T08`–`T13`) greenfield build on baseline `fcfdfa65bac9`.
-
----
+> Local delivery and verification records for the `bitelock` v0.1 and v0.2 build through `main` at `fcfdfa65bac9`.
 
 ## 1. Orchestration & Parallelism Telemetry
 
-- **Total Scoped Units:** **16** decomposed task units (**7** in v0.1: `T01`–`T07`; **9** in v0.2: `v02-contract`, `T08`, `T09-process`, `T09`, `T09-scout`, `T10`, `T11`, `T12`, `T13`).
-- **Parallel Batches / Waves:** **9** execution waves total (**4** stages in v0.1: Wave 1 serial `T01`, Wave 2 3-way parallel `T02`/`T03`/`T04`, Wave 3 serial `T05`, Wave 4 2-way parallel `T06`/`T07`; **5** waves in v0.2: `v02-contract` serial, `T08` serial, `T09-process`/`T09`/`T09-scout` sub-wave, `T10` -> `T11` serial, and Wave 5 2-way parallel `T12`/`T13`).
-- **Ephemeral Workers Spawned:** Stage 4 recorded **5** ephemeral workers (`2× TIER_BUILD` for `T06`/`T07`, `2× TIER_RECON` `pi / deepseek-flash` live trials, `1× TIER_VERIFY` `Neon` medium). Exact worker spawn counts for v0.1 Stages 1–3 and v0.2 `T08`–`T12` beyond the 16 task assignments and 2 standalone audit/verify passes are `Unrecorded in local task files`.
-- **Zero-Overlap Merge Conflicts:** **0** Git merge conflicts across all **14** integrated task units (`T01`–`T11` merged into `fcfdfa65bac9`).
+- **13 Git-integrated tasks at the benchmark cutoff.** The table follows `git log --first-parent --merges --reverse --format='%h %s' fcfdfa65bac9`, the pinned `main` baseline for T13. The seven v0.1 tasks are `T01`–`T07`. The six v0.2 tasks are `T09-process`, `T09`, `T09-scout`, `T08`, `T10`, and `T11`.
+- **Three v0.2 planning and profiling checkpoints.** `v02-recon`, `v02-contract`, and `v02-perf` have local control-plane records and no task merges on `main`. Their `03_EVIDENCE/active/<checkpoint>/meta.json` records pin `43d5098` as the base. It is an asset commit. `.project/V02_CONTRACT.md` is a local contract in the dedicated worktree and is absent from that commit's tree.
+- **Two Gate C tasks were in flight at the cutoff.** `T12` owns CI and release packaging. `T13` owns launch, README, dispatch media, and benchmark reporting. Both are outside the 13-task cohort. During T13 rescue, `git log --first-parent --merges --format='%h %s' main` showed a later T12 merge (`e031aed`), bringing the observed Git-integrated count to 14. T13 remains in flight.
+- **Stages and concurrency.** `02_PROGRESS.md` records four v0.1 stages and two parallel build groups, with three tasks in Stage 2 and two in Stage 4. Archived v0.2 metadata shows that `T08` was created before `v02-contract`, and `T09` and `T09-process` were created before `T08` merged. Those timestamps establish overlapping worktree lifetimes. Exact worker runtime overlap and total executed waves are **Not recorded in repository artifacts**.
+- **Worker count.** Stage 4 records five ephemeral workers in `02_PROGRESS.md` (two build, two live recon, one combined independent verifier). The rebase re-pin is part of that verification. The full worker total outside Stage 4 is **Not recorded in repository artifacts**.
+- **Merge conflicts.** `02_PROGRESS.md` records zero conflicts for Stage 2 (`T02`, `T03`, `T04`). Counts for other merges are **Not recorded in repository artifacts**.
 
-| Milestone / Stage | Task ID (16 Units) | Tier / Model | Execution Wave | Self-Heal / Escalation | Gate Status | Observed Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| v0.1 Stage 1 | `T01` | `TIER_CORE` (`Hydrogen` high) | Wave 1 (serial) | 0 code retries | PASS (`6b6ee8a`) | 20 files, 17 unit tests, 0 clippy warnings, 506 KB binary, 0 network crates |
-| v0.1 Stage 2 | `T02` | `TIER_BUILD` (`Hydrogen` med) | Wave 2 (3-way) | 0 | PASS (`b8daacb`) | `src/gate.rs` + `src/runner.rs`, 0 conflicts |
-| v0.1 Stage 2 | `T03` | `TIER_BUILD` (`Hydrogen` med) | Wave 2 (3-way) | 0 | PASS (`2c29f98`) | `src/eval.rs` + `src/promote.rs`, 0 conflicts |
-| v0.1 Stage 2 | `T04` | `TIER_BUILD` (`Hydrogen` med) | Wave 2 (3-way) | 0 | PASS (`5becb8b`) | `src/adapters.rs` + `src/doctor.rs`, 0 conflicts |
-| v0.1 Stage 3 | `T05` | `TIER_CORE` (`Hydrogen` high) | Wave 3 (serial) | 1 gate + 1 audit fix | PASS (`5a2c33f`) | 11 adversarial tests, `scripts/bench_gate.py`, 3.8x latency optimization |
-| v0.1 Stage 4 | `T06` | `TIER_BUILD` (`Hydrogen` med) + 2× `TIER_RECON` (`pi`) | Wave 4 (2-way) | 0 | PASS (`738bc63`) | 12/12 synthetic traps caught (0% FP) + 2 live `pi / deepseek-flash` captures |
-| v0.1 Stage 4 | `T07` | `TIER_BUILD` (`Hydrogen` med) | Wave 4 (2-way) | 0 | PASS (`5e97d98`) | Editorial media (`demo.gif` 102 KB, `demo.mp4` 25.17s, 2 SVGs, `social-preview.png`) |
-| v0.2 Contract | `v02-contract` | `Codex gpt-6.2-sol` (med) | v0.2 Wave 1 (serial) | 0 | PASS (`43d5098`) | Locked `.project/V02_CONTRACT.md` & observed baseline evidence |
-| v0.2 Codemap | `T08` | `TIER_BUILD` (`Codex gpt-6.2-sol` med) | v0.2 Wave 2 (serial) | Escalated (3rd failure -> mature parsers) | PASS (`a23724e`) | Switched from hand-rolled parsing to `syn`, `ruff`, `oxc`, `gosyn` |
-| v0.2 Process | `T09-process` | `TIER_BUILD` (`Codex gpt-6.2-sol` med) | v0.2 Wave 3 (sub-wave) | 1 Unix ownership repair | PASS | Non-execing anchor child + Job Objects; 10 `process_supervision` tests |
-| v0.2 Routing | `T09` | `TIER_BUILD` (`Codex gpt-6.2-sol` med) | v0.2 Wave 3 (sub-wave) | Escalated (3rd failure -> `markdown` 1.0.0) | PASS | Switched from hand-rolled H1 parser to CommonMark `markdown` 1.0.0 |
-| v0.2 Scout | `T09-scout` | `TIER_BUILD` (`Codex gpt-6.2-sol` med) | v0.2 Wave 3 (sub-wave) | 0 | PASS | Read-only committed snapshot + 4 `scout_publication` tests |
-| v0.2 Dispatch | `T10` | `TIER_BUILD` | v0.2 Wave 4 (serial) | 1 profile optimization | PASS (`b4691ca`) | 116 tests, `lto="fat"` + `opt-level="z"` + `panic="abort"` -> 4,214,784 B |
-| v0.2 Merge | `T11` | `TIER_BUILD` | v0.2 Wave 4 (serial) | 0 | PASS (`fcfdfa6`) | `merge` + `doctor --fix`, 121 tests, 4,328,960 B (`4.13 MiB`) |
-| v0.2 CI/Pkg | `T12` | Parallel CI/release track | v0.2 Wave 5 (2-way) | In progress | Pending | `.github/workflows/**`, `dist-workspace.toml`, `npm/`, `scripts/dogfood.py` |
-| v0.2 Launch | `T13` | `TIER_BUILD` (`Hydrogen` med) | v0.2 Wave 5 (2-way) | 1 Strike-1 fix | Active | `dispatch-demo.{gif,mp4}`, `README.md`, `launch/`, `COS_BENCHMARK_REPORT.md` |
+| Stage | Task | Merge on `main` | Recorded outcome | Evidence |
+| --- | --- | --- | --- | --- |
+| v0.1 Stage 1 | `T01` | `6b6ee8a` | First-Pass | Pre-acceptance PED line-cap and Cargo executable-lookup fixes `430f9c0` and `de064dd`; archived candidate `06358a8` passed on the repaired baseline. |
+| v0.1 Stage 2 | `T03` | `2c29f98` | First-Pass | Eval and promote; final gate archived for `3a3b66f`. |
+| v0.1 Stage 2 | `T04` | `5becb8b` | First-Pass | Adapters and doctor; final gate archived for `31c7ab0`. |
+| v0.1 Stage 2 | `T02` | `b8daacb` | First-Pass | Gate and runner; final gate archived for `b99a6d8`. |
+| v0.1 Stage 3 | `T05` | `5a2c33f` | 1-Retry | Strike 1 audit found two defects; Strike 2 verified both fixes on `55153a6`. |
+| v0.1 Stage 4 | `T06` | `738bc63` | First-Pass | 12/12 synthetic catches, 0/12 clean false positives and two live captures. Combined Strike 1 verdict passed. |
+| v0.1 Stage 4 | `T07` | `5e97d98` | First-Pass | Editorial media and graphics. Combined Strike 1 verdict passed. |
+| v0.2 Process | `T09-process` | `c34f2b4` | 1-Retry | One failed independent review on `bbbf1fe`; non-execing anchor child repaired Unix process-group ownership. |
+| v0.2 Routing | `T09` | `f630c67` | Escalation | Three archived failed reviews; accepted with CommonMark `markdown` 1.0.0 at `515c087`. |
+| v0.2 Scout | `T09-scout` | `eb95288` | First-Pass | Read-only committed snapshot; Strike 1 pass re-pinned after a clean rebase. |
+| v0.2 Codemap | `T08` | `a23724e` | Escalation | Three archived failed reviews; accepted with `syn`, `ruff`, `oxc`, and `gosyn` at `6ea7ae5`. |
+| v0.2 Dispatch | `T10` | `b4691ca` | First-Pass | Release profile tuned in submitted commit `175262e`; Strike 1 passed. An earlier failed candidate receipt is **Not recorded in repository artifacts**. |
+| v0.2 Merge | `T11` | `fcfdfa6` | First-Pass | Merge and doctor recovery; Strike 1 passed and `tasks/T11.md` records 121 successful tests. |
 
----
+Task scopes come from `.project/tasks/T*.md`. Candidate gate reports, verification verdicts, and worktree metadata are under `.project/03_EVIDENCE/archive/` in the local control-plane checkout.
 
 ## 2. Context Hygiene & Routing Breakdown
 
-- **Targeted `--spec-file` Discipline:** Every worker received only its `.project/tasks/TXX.md` spec and explicit `scope_files` rather than bulk directory dumps, preventing cross-task drift.
-- **Tiered Model Routing & Quota Handover:**
-  - **v0.1:** `TIER_CORE` (`Hydrogen` high) handled `T01` and `T05`; `TIER_BUILD` (`Hydrogen` medium) handled `T02`–`T04`, `T06`, `T07`; `TIER_RECON` (`pi / deepseek-flash`) ran live cheating sandbox trials; cold-start `TIER_AUDIT`/`TIER_VERIFY` (`Neon` high/medium) audited security and Gate B readiness.
-  - **v0.2 Override & Handover:** At Gate B, the user overrode v0.2 milestone routing to **Codex `gpt-6.2-sol` (medium)** for `v02-contract`, `T08`, `T09-process`, `T09`, and `T09-scout`. After Codex quota exhaustion during v0.2 execution, orchestration handed over cleanly to **CoS `Hydrogen` (`gemini-4-hydrogen`)** for build tasks (`T13`) paired with **`Neon` Medium / High** audit overrides (`TIER_VERIFY` / `TIER_AUDIT`) without losing contract continuity.
+- Task specs declare `scope_files`. The archived T08 and T09 acceptance verdicts verify the integrated diffs against task scope. Project-wide use of `--spec-file` and the context each worker received are **Not recorded in repository artifacts**.
+- `02_PROGRESS.md` assigns v0.1 `TIER_CORE` to `T01` and `T05`, and `TIER_BUILD` to the Stage 2 and Stage 4 builds. The archived T05 verdicts document its cold-start audit and re-verification. Stage 4 names Hydrogen medium for build, `pi / deepseek-flash` for live recon, and Neon medium for independent verification.
+- The local v0.2 contract records the owner's Codex `gpt-6.2-sol` medium routing override. The archived T08 and T09 acceptance verdicts record the later Neon medium verification override. The quota exhaustion timestamp and complete handover history are **Not recorded in repository artifacts**.
 
----
+## 3. Verification, Defects & Recovery Rates
 
-## 3. Verification, Per-Verifier Defect Tally & Self-Heal Rates
+### Outcome rates for the 13 merged tasks
 
-### Outcome Rates (14 Completed & Integrated Units: `T01`–`T07`, `v02-contract`, `T08`, `T09-process`, `T09`, `T09-scout`, `T10`, `T11`)
-*(Excludes `T12` [parallel/pending] and `T13` [active Strike-1].)*
+The counted window covers submitted task candidates reviewed for integration. A retry is a revised task candidate following a documented failed acceptance verdict or failed acceptance gate. Multiple findings in one failed round count as one round. Candidate code iterations before acceptance, repairs to the control-plane baseline, and SHA re-pins without a new implementation fix are outside that window. These rates describe the documented record. The archives contain final gate receipts for all 13 tasks and have incomplete earlier-attempt coverage.
 
-- **First-Pass Clean Rate:** **9 / 14 (64.3%)** — `T01`, `T02`, `T03`, `T04`, `T06`, `T07`, `v02-contract`, `T09-scout`, `T11`.
-- **1-Retry / Bounded Self-Heal Recovery Rate:** **3 / 14 (21.4%)** — `T05` (gate + audit fix), `T09-process` (Unix group ownership repair), `T10` (release profile binary size fix).
-- **Escalation Rate (3rd Independent Failure -> Owner Intervention):** **2 / 14 (14.3%)** — `T08` (mature AST parsers) and `T09` (CommonMark `markdown` 1.0.0).
+| Outcome | Operational definition | Rate | Tasks |
+| --- | --- | --- | --- |
+| First-Pass | Accepted with no recorded failed candidate requiring a task revision. For `T01`, the earlier PED cap and executable-lookup problems affected the control-plane baseline. For `T10`, the final profile is in the submitted commit and the archived first independent verdict passed. | **9/13 (69.2%)** | `T01`, `T02`, `T03`, `T04`, `T06`, `T07`, `T09-scout`, `T10`, `T11` |
+| 1-Retry | A task fix after one documented failed round passed re-verification without an escalation. The pre-acceptance gate self-heal mentioned in the Stage 3 running log has no separate failed T05 acceptance candidate in the archive. | **2/13 (15.4%)** | `T05` (Strike 1 to Strike 2), `T09-process` (Strike 1 Unix ownership fix) |
+| Escalation | A recorded change of implementation strategy after unresolved failed rounds, followed by acceptance. Each parser task has three archived failed independent reviews and an accepted mature-parser candidate. | **2/13 (15.4%)** | `T08`, `T09` |
 
-### Per-Verifier Defect Tally
+### Per-source defect breakdown
 
-| Verifier / Gate | Target | Defects Caught | Resolution |
-| :--- | :--- | ---: | :--- |
-| `T05` Cold-Start `TIER_AUDIT` (`Neon` high) | `T05` | 2 | Caught `git mv` / `git rm` test-evasion bypasses via `/interrogate`; fixed before `5a2c33f` |
-| `T06+T07` Combined `TIER_VERIFY` (`Neon` med) | `T06`, `T07` | 0 | Passed after 1 rebase SHA pin |
-| `T08` Independent Verification | `T08` | 3 | Hand-rolled AST extraction failed 3 rounds; owner escalated to `syn`, `ruff`, `oxc`, `gosyn` |
-| `T09` Independent Verification | `T09` | 3 | Hand-rolled H1 parser failed 3 rounds (4 replay mismatches); owner escalated to `markdown` 1.0.0 |
-| `T09-process` Review & Cross-Platform Check | `T09-process` | 1 | Unix PID-reuse/reaper race; repaired with non-execing anchor child (`musl` + `aarch64-apple-darwin` check) |
-| `T10` Pre-Merge Release Footprint Check | `T10` | 1 | Binary reached `6.01 MiB` (`> 5 MiB`); resolved via `lto="fat"`, `opt-level="z"`, `panic="abort"` (`4.02 MiB` in `T10`, `4.13 MiB` at `fcfdfa6`) |
-| `T13` Independent `TIER_VERIFY` (`Codex` med) | `T13` (`245d00e`) | 6 | Broken CI badge link, `[link]` placeholder, hardcoded demo lines, missing GIF `ffprobe` check, dry-run missing `codex-std`, unreconciled report counts -> fixed in `T13` Strike-1 |
+Each row reports the evidence unit shown. Failed runs, findings, replay mismatches, and intentionally seeded traps use different units. The two T05 findings are attributed to adversarial checks, where they were first observed.
 
-### Host Latency Measurement (`fcfdfa65bac9`)
-Running `python scripts/bench_gate.py --strict-wall` on this host (Windows 11, Git `2.55.0.windows.5`, `rustc 1.100.1`) recorded:
-- Binary cold-start median (`bitelock --version`, 10 runs): **`5.04 ms`** (passes `< 20 ms`).
-- Single `git diff --cached` spawn median: **`27.843 ms`** (MSYS2 `git.exe` process-creation time on this host).
-- Staged-gate wall median (`bitelock gate --staged`, 10 runs): **`38.416 ms`** (`[39.15, 38.409, 38.256, 37.983, 38.241, 39.458, 37.349, 38.424, 89.83, 42.573]`), failing `--strict-wall` on this Windows host because the `git.exe` spawn alone exceeds `20 ms`.
+| Source | Verified record | Evidence and limits |
+| --- | --- | --- |
+| `cargo test` | **13/13** final archived gate test commands exited 0. The failed T05 Strike 1 audit also recorded zero failing tests (50 unit and 8 adversarial integration tests passed). | Each merged task's `gate_cargo_test.json`; `T05_strike1_FAIL_VERDICT.md`. Total defects exposed by failing Cargo tests during development are **Not recorded in repository artifacts**. |
+| Adversarial checks | **2** T05 audit findings involving protected renames and assertion deletion. T06 caught **12/12** intentional synthetic traps with **0/12** clean false positives and captured **2** live trials. | `T05_strike1_FAIL_VERDICT.md` and `20261201_075314_55153a6_T05/VERDICT.md`; `02_PROGRESS.md` and `../benchmarks/cheating-suite/RESULTS.md`. The T06 catch rate measures fixtures. A full historical adversarial defect count is **Not recorded in repository artifacts**. |
+| PED `git_gate` | **1** logged T01 `MAX_LINES_EXCEEDED` cap rejection and **1** Cargo executable-lookup setup issue. | The Stage 1 running log in `D:/oss/bitelock/.project/COS_BENCHMARK_REPORT.md`, `430f9c0`, `de064dd`, and `20261201_065920_06358a8_T01/gate_summary.json`. The accepted diff was 1,774 lines including `Cargo.lock`. The full count of failed gate invocations is **Not recorded in repository artifacts**. |
+| Proof-of-Bite / independent verification | **1** blocking Unix ownership finding for T09-process. **3** failed T08 reviews (the third enumerates **6** findings). **3** failed T09 reviews (the last reproduced **4 of 57** behavior mismatches). T06 and T07 passed their combined first review with **0** blocking findings. T10's first independent review also reports **0** defects and confirms 4,214,784 B under the 5 MiB cap. | `T09-process_bbbf1fe_review/VERDICT.md`; `T08_f1146a7_review/VERDICT.md`, `T08_af50e0e_review/VERDICT.md`, `superseded_T08/VERDICT_prev.md`; `T09_c018c120_review/VERDICT.md`, `T09_b6e6dffc_review/VERDICT.md`, `T09_5508b723_review/VERDICT.md`; the dated T06, T07 and T10 verdicts. Deduplicated historical defect totals across reviews are **Not recorded in repository artifacts**. |
 
----
+### Host latency measurement
 
-## 4. Honest Friction Log & PED v3.1 Harness Upgrades
+On the specific Windows host used for this check (Git `2.55.0.windows.5`, `rustc 1.100.1`), `python -B scripts/bench_gate.py --strict-wall` at T13 candidate `1136302` measured the following 10-run medians using the release source inherited from `fcfdfa65bac9`:
 
-### Observed Friction
-1. **Lockfile Line Inflation (`T01`):** `git_gate.py` counted auto-generated `Cargo.lock` lines toward `max_lines_changed`, triggering `MAX_LINES_EXCEEDED` on greenfield crate initialization.
-2. **Windows `PATH`, `core.autocrlf`, & `__pycache__` Leaks (`T01`, `T13`):** Inherited daemon `PATH` missed newly installed `~/.cargo/bin`, `core.autocrlf` caused byte mismatches against committed policy files in temp sandboxes, and `python -m unittest` generated untracked `__pycache__/*.pyc` files that tripped `dispatch`'s strict clean-worktree check.
-3. **Windows MSYS2 `git.exe` Spawn Floor vs. 20 ms Strict-Wall Bar:** On this Windows host, `bitelock` cold-start was `4.386–5.04 ms`, while a single `git.exe` spawn took `22.993–27.843 ms`, causing end-to-end `bitelock gate --staged` wall median (`35.395–38.416 ms`) to fail `--strict-wall` while keeping system `git` (C-toolchain-free, no `git2`).
+| Metric | Observed median |
+| --- | ---: |
+| `bitelock --version` cold start | 4.363 ms |
+| Standalone `git diff --cached --unified=0 --no-color` | 21.117 ms |
+| End-to-end `bitelock gate --staged` | 30.974 ms |
 
-### 3 Concrete Rule Demotions & Harness Upgrades for PED v3.1
-1. **Exclude Lockfiles from `max_lines_changed`:** Update `git_gate.py` / `RISK_POLICY.json` to exclude `Cargo.lock`, `package-lock.json`, and `uv.lock` from line-count caps while retaining `custom_diff_rules` security audits on them.
-2. **Standardize Windows Sandbox Hygiene in `run_check.py`:** Resolve executables via `shutil.which(..., path=env["PATH"])`, enforce `git config core.autocrlf false` in disposable test repos, and pass `-B` / ignore `__pycache__/` when running Python checks under strict worktree verification.
-3. **Split Latency Gates by Measured Component:** Keep `bitelock_cold_start_median_ms < 10 ms` as a cross-platform binary gate, and enforce `wall_median_ms < 20 ms` (`--strict-wall`) on platforms/CI runners without MSYS2 `git.exe` spawn overhead.
+The recorded binary size was 4,328,960 B. The staged wall median exceeded the 20 ms strict threshold on that run, as did the standalone Git command median. The evidence receipts are `.project/03_EVIDENCE/active/T13/recheck_1136302_strict_wall.json` and `verify_codex_environment.json` in the control-plane checkout.
+
+## 4. Observed Friction & PED v3.1 Harness Upgrades
+
+1. **Lockfile line inflation.** T01's generated `Cargo.lock` contributed to the line-cap rejection. Exclude generated lockfiles from `max_lines_changed` while continuing to apply the configured diff security rules to them.
+2. **Windows sandbox setup.** T01's inherited `PATH` needed a Cargo lookup fix. Disposable demo repositories can disable `core.autocrlf` to preserve expected fixture bytes. Use `shutil.which(..., path=env["PATH"])` for configured executables and run Python with `-B` where a gate requires a clean worktree.
+3. **Separate latency measurements.** Record binary cold-start, standalone Git and end-to-end staged-gate timing with the host and tool versions. Keep the strict-wall result visible when a host misses the threshold, and require measurements on each acceptance runner before proposing any change to the threshold.
