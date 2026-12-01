@@ -35,7 +35,7 @@
   <rect x="36" y="342" width="4" height="58" rx="2" fill="#D96B27"/>
   <text x="58" y="376" class="mono" font-size="13" font-weight="700" fill="#D96B27">04</text>
   <text x="94" y="376" class="sans" font-size="15" font-weight="600" fill="#ECEFF4">Zero-Network Rust Hard Gate</text>
-  <text x="1040" y="376" text-anchor="end" class="mono" font-size="12" fill="#8B949E">bitelock gate / check / eval / promote  ·  &lt; 20ms pre-commit enforcement</text>
+  <text x="1040" y="376" text-anchor="end" class="mono" font-size="12" fill="#8B949E">bitelock gate / check / eval / promote  ·  4.4ms binary cold-start</text>
   <line x1="550" y1="402" x2="550" y2="412" stroke="#8B949E" stroke-width="1.2"/>
   <polygon points="546,411 554,411 550,416" fill="#8B949E"/>
   <rect x="36" y="420" width="1028" height="58" rx="6" fill="#16191F" stroke="#2A2F3A" stroke-width="1" stroke-dasharray="5 4"/>

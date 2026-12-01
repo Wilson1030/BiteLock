@@ -71,12 +71,12 @@
   <rect x="586" y="314" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
   <text x="598" y="339" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">04</text>
   <text x="624" y="339" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Enforced by Rust gate</text>
-  <text x="1034" y="339" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Executes in &lt; 20ms with zero LLM tokens</text>
+  <text x="1034" y="339" text-anchor="end" class="mono" font-size="11" fill="#8B949E">4.4ms Rust binary · zero LLM tokens</text>
   <line x1="816" y1="357" x2="816" y2="363" stroke="#8B949E" stroke-width="1.2"/>
   <polygon points="812.5,362 819.5,362 816,366" fill="#8B949E"/>
   <rect x="586" y="368" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
   <text x="598" y="393" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">05</text>
   <text x="624" y="393" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Blocked before git commit</text>
   <text x="1034" y="393" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Hard exit 1 with actionable fix_hint</text>
-  <text x="816" y="434" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#2EA043">Deterministic  ·  &lt; 20ms gate  ·  Zero token cost</text>
+  <text x="816" y="434" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#2EA043">Deterministic  ·  Zero network  ·  Zero token cost</text>
 </svg>
