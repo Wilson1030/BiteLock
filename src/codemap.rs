@@ -1,6 +1,7 @@
 use crate::cli::CodemapArgs;
 use crate::{git, EXIT_ERROR, EXIT_PASS};
 use regex::Regex;
+use std::borrow::Cow; // CHANGED
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -101,7 +102,9 @@ fn render_map(root: &Path, max_bytes: usize) -> io::Result<String> {
         if let Some(parser) = parsers.for_file(entry.path()) {
             let bytes = fs::read(entry.path())?;
             if let Ok(source) = std::str::from_utf8(&bytes) {
-                for symbol in symbols(parser, source) {
+                // CHANGED: Mask literals before matching declarations.
+                let source = parser.source(source);
+                for symbol in symbols(parser.declarations, &source) {
                     if !append(&mut map, &format!("        {symbol}\n"), max_bytes) {
                         return Ok(map);
                     }
@@ -128,7 +131,178 @@ struct Parsers {
     rust: Regex,
     python: Regex,
     javascript: Regex,
+    js_lexer: JavaScriptLexer, // CHANGED
     go: Regex,
+}
+
+// CHANGED: JS literals and JSX markup are opaque to declaration matching.
+struct SourceParser<'a> {
+    declarations: &'a Regex,
+    javascript: Option<(&'a JavaScriptLexer, bool)>,
+}
+
+impl SourceParser<'_> {
+    fn source<'a>(&self, source: &'a str) -> Cow<'a, str> {
+        match self.javascript {
+            Some((lexer, jsx)) => lexer.mask(source, jsx),
+            None => Cow::Borrowed(source),
+        }
+    }
+}
+
+struct JavaScriptLexer {
+    code: Regex,
+    regex_literal: Regex,
+    jsx_start: Regex,
+    jsx_tag: Regex,
+    jsx_text: Regex,
+}
+
+enum JsxContext {
+    Tag,
+    Text,
+    Expression(usize),
+}
+
+impl JavaScriptLexer {
+    fn new(name: &str, comments: &str) -> Self {
+        let strings = r#""(?:\\(?:\r\n|(?s:.))|[^"\\\r\n])*"|'(?:\\(?:\r\n|(?s:.))|[^'\\\r\n])*'"#;
+        let backticks = r"\x60(?:\\(?s:.)|[^\x60\\])*\x60";
+        let regex_atom = r"\\[^\r\n]|\[(?:\\[^\r\n]|[^\\\]\r\n])*\]|[^*/\\\[\r\n]";
+        Self {
+            code: Regex::new(&format!(
+                r"{comments}|{strings}|{backticks}|\.{name}|{name}|=>|<<=?|<=|\+\+|--|[^\s]"
+            ))
+            .unwrap(),
+            regex_literal: Regex::new(&format!(
+                r"\A/(?:{regex_atom})(?:{regex_atom}|\*)*/[a-zA-Z]*"
+            ))
+            .unwrap(),
+            // A type parameter comma or default distinguishes a TSX generic arrow.
+            // A simple extends clause followed by parameters is also common.
+            jsx_start: Regex::new(&format!(
+                r"\A(?:<{name}\s*[,=]|<{name}\s+extends\s+(?:[^<>\r\n]|<[^<>\r\n]*>)+>\s*\([^)\r\n]*\)\s*(?::[^=\r\n]+)?=>|(?P<tag><(?:>|{name}[\s/>.:-])))"
+            ))
+            .unwrap(),
+            jsx_tag: Regex::new(r#""[^"]*"|'[^']*'|/>|[>{]"#).unwrap(),
+            jsx_text: Regex::new(r"</[^<>]*>|[<{]").unwrap(),
+        }
+    }
+
+    fn code_token<'a>(
+        &self,
+        source: &'a str,
+        at: usize,
+        expression_start: bool,
+    ) -> Option<(usize, &'a str)> {
+        let token = self.code.find_at(source, at)?;
+        let text = token.as_str();
+        if text == "/" && expression_start {
+            if let Some(literal) = self.regex_literal.find(&source[token.start()..]) {
+                return Some((token.start(), literal.as_str()));
+            }
+        }
+        Some((token.start(), text))
+    }
+
+    fn starts_jsx(&self, source: &str) -> bool {
+        self.jsx_start
+            .captures(source)
+            .is_some_and(|token| token.name("tag").is_some())
+    }
+
+    fn jsx_end(&self, source: &str, mut at: usize) -> usize {
+        let mut contexts = vec![JsxContext::Tag];
+        let mut expression_start = true;
+        while let Some(context) = contexts.last_mut() {
+            match context {
+                JsxContext::Tag | JsxContext::Text => {
+                    let lexer = match context {
+                        JsxContext::Tag => &self.jsx_tag,
+                        _ => &self.jsx_text,
+                    };
+                    let Some(token) = lexer.find_at(source, at) else {
+                        return source.len();
+                    };
+                    at = token.end();
+                    match token.as_str() {
+                        ">" => *context = JsxContext::Text,
+                        "<" => contexts.push(JsxContext::Tag),
+                        "{" => {
+                            contexts.push(JsxContext::Expression(0));
+                            expression_start = true;
+                        }
+                        close if close == "/>" || close.starts_with("</") => {
+                            contexts.pop();
+                            expression_start = false;
+                        }
+                        _ => {}
+                    }
+                }
+                JsxContext::Expression(depth) => {
+                    let Some((start, token)) = self.code_token(source, at, expression_start) else {
+                        return source.len();
+                    };
+                    at = start + token.len();
+                    match token {
+                        "{" => *depth += 1,
+                        "}" if *depth == 0 => {
+                            contexts.pop();
+                        }
+                        "}" => *depth -= 1,
+                        "<" if expression_start && self.starts_jsx(&source[start..]) => {
+                            contexts.push(JsxContext::Tag);
+                        }
+                        _ => {}
+                    }
+                    expression_start = js_expression_start(token, expression_start);
+                }
+            }
+        }
+        at
+    }
+
+    fn mask<'a>(&self, source: &'a str, jsx: bool) -> Cow<'a, str> {
+        let mut at = 0;
+        let mut expression_start = true;
+        let mut masked = None;
+        while let Some((start, token)) = self.code_token(source, at, expression_start) {
+            at = start + token.len();
+            let is_jsx =
+                jsx && token == "<" && expression_start && self.starts_jsx(&source[start..]);
+            if is_jsx {
+                at = self.jsx_end(source, at);
+            }
+            if is_jsx
+                || token.starts_with(['"', '\'', '\x60'])
+                || (token.starts_with('/') && token.len() > 1)
+            {
+                let bytes = masked.get_or_insert_with(|| source.as_bytes().to_vec());
+                // Keep line breaks and prevent matching across the masked token.
+                for byte in &mut bytes[start..at] {
+                    if !matches!(byte, b'\n' | b'\r') {
+                        *byte = b'.';
+                    }
+                }
+            }
+            expression_start = !is_jsx && js_expression_start(token, expression_start);
+        }
+        match masked {
+            Some(bytes) => Cow::Owned(String::from_utf8(bytes).expect("mask preserves UTF-8")),
+            None => Cow::Borrowed(source),
+        }
+    }
+}
+
+fn js_expression_start(token: &str, previous: bool) -> bool {
+    match token {
+        "return" | "throw" | "yield" | "case" | "typeof" | "void" | "delete" | "await" | "("
+        | "[" | "{" | "=" | "=>" | "," | ":" | "?" | ";" | "!" | "~" | "+" | "-" | "*" | "%"
+        | "&" | "|" | "^" | "<" | "<<" | "<<=" | "<=" | "/" => true,
+        "++" | "--" => previous,
+        _ if token.starts_with("//") || token.starts_with("/*") => previous,
+        _ => false,
+    }
 }
 
 impl Parsers {
@@ -137,13 +311,7 @@ impl Parsers {
         let strings = r#""(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'"#;
         let rust_strings = r##"(?:br|r)#+"(?s:.*?)"#+|"(?:\\(?s:.)|[^"\\])*"|'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\\r\n])'"##;
         let python_strings = r#"#[^\r\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''"#;
-        let backticks = r"\x60(?:\\(?s:.)|[^\x60\\])*\x60";
         let js_prefix = r"(?:(?:export|default|declare|abstract|async)[ \t]+)*";
-        // Match regex literals at common expression starts so division keeps its delimiters.
-        let js_regex_atom = r"\\[^\r\n]|\[(?:\\[^\r\n]|[^\\\]\r\n])*\]|[^*/\\\[\r\n]"; // CHANGED
-        let js_regex = format!(
-            r"(?:^[ \t]*|=>[ \t]*|=[ \t]*|\breturn[ \t]+)/(?:{js_regex_atom})(?:{js_regex_atom}|\*)*/[a-zA-Z]*"
-        ); // CHANGED
         let name = r"[\p{XID_Start}_$][\p{XID_Continue}$]*";
 
         Self {
@@ -154,22 +322,32 @@ impl Parsers {
                 r"(?m)^(?:async[ \t]+)?(?P<kind>def|class)[ \t]+(?P<name>{name})|{python_strings}|{strings}|[{{}}()\[\]]"
             )).unwrap(),
             javascript: Regex::new(&format!(
-                r"(?m)(?:^[ \t]*|\bexport[ \t]+){js_prefix}(?P<kind>class|function|interface|type|enum|namespace|module)[ \t*]+(?P<name>{name})|^[ \t]*{js_prefix}(?:const|let|var)[ \t]+(?P<binding>{name})[ \t]*(?::[^=\r\n]+)?=[ \t]*(?:async[ \t]+)?(?:function\b|(?:{name}|\([^)\r\n]*\))[ \t]*(?::[^=\r\n]+)?=>)|{c_comments}|{strings}|{backticks}|{js_regex}|[{{}}()\[\]]" // CHANGED
+                r"(?m)(?:^[ \t]*|\bexport[ \t]+){js_prefix}(?P<kind>class|function|interface|type|enum|namespace|module)[ \t*]+(?P<name>{name})|^[ \t]*{js_prefix}(?:const|let|var)[ \t]+(?P<binding>{name})[ \t]*(?::[^=\r\n]+)?=[ \t]*(?:async[ \t]+)?(?:function\b|(?:{name}|\([^)\r\n]*\))[ \t]*(?::[^=\r\n]+)?=>)|[{{}}()\[\]]" // CHANGED
             )).unwrap(),
+            js_lexer: JavaScriptLexer::new(name, c_comments), // CHANGED
             go: Regex::new(&format!(
                 r"(?m)^[ \t]*(?P<kind>package|func|type)[ \t]+(?P<name>{name})|^[ \t]*(?P<group>type[ \t]*\()|^[ \t]*(?P<group_name>{name})|{c_comments}|{strings}|\x60[^\x60]*\x60|[{{}}()\[\]]" // CHANGED
             )).unwrap(),
         }
     }
 
-    fn for_file(&self, path: &Path) -> Option<&Regex> {
-        match path.extension()?.to_str()? {
-            "rs" => Some(&self.rust),
-            "py" | "pyi" => Some(&self.python),
-            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(&self.javascript),
-            "go" => Some(&self.go),
-            _ => None,
-        }
+    // CHANGED: Enable JSX markup recognition for JSX and TSX files.
+    fn for_file(&self, path: &Path) -> Option<SourceParser<'_>> {
+        let extension = path.extension()?.to_str()?;
+        let (declarations, javascript) = match extension {
+            "rs" => (&self.rust, None),
+            "py" | "pyi" => (&self.python, None),
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => (
+                &self.javascript,
+                Some((&self.js_lexer, matches!(extension, "jsx" | "tsx"))),
+            ),
+            "go" => (&self.go, None),
+            _ => return None,
+        };
+        Some(SourceParser {
+            declarations,
+            javascript,
+        })
     }
 }
 
@@ -243,8 +421,9 @@ mod tests {
         ];
         for &(file, source, expected) in cases {
             let parser = parsers.for_file(Path::new(file)).unwrap();
+            let source = parser.source(source); // CHANGED
             assert_eq!(
-                symbols(parser, source).collect::<Vec<_>>(),
+                symbols(parser.declarations, &source).collect::<Vec<_>>(), // CHANGED
                 expected,
                 "{file}"
             );
@@ -279,6 +458,80 @@ mod tests {
                 "    regex.mjs\n        function afterRegex\n",
                 "    same_line.mjs\n        function first\n        function second\n",
             )
+        );
+    }
+
+    // CHANGED: Assert complete output for both reported failures.
+    #[test]
+    fn renders_exports_after_arrow_regex_and_jsx_text() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, source) in [
+            (
+                "arrow.mjs",
+                "export const matches = () => /[{]/;\nexport function later() {}\n",
+            ),
+            (
+                "text.tsx",
+                "const label = <div>export function phantom</div>;\nexport function real() {}\n",
+            ),
+        ] {
+            fs::write(dir.path().join(name), source).unwrap();
+        }
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n",
+                "    arrow.mjs\n        function matches\n        function later\n",
+                "    text.tsx\n        function real\n",
+            ),
+        );
+    }
+
+    // CHANGED: Exercise neighboring code, literals, and nested JSX.
+    #[test]
+    fn renders_exports_across_javascript_and_jsx_lexical_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, source) in [
+            (
+                "contexts.mjs",
+                concat!(
+                    "const formatted = \x60export function templateText\x60;\n",
+                    r#"export const matches = () => /* comment */ /[\/{}]|export function phantom/g;
+const ratio = total / list[0] / (scale + 1);
+const predicate = [/[[{]/, 'export function stringText'];
+export function returned() { return /[}]/; } export function next() {}
+"#,
+                ),
+            ),
+            (
+                "types.ts",
+                "const asserted = <Item>value; export function afterAssertion() {}\n",
+            ),
+            (
+                "view.tsx",
+                r#"const generic = <T extends Box<Item>,>(value: T) => value;
+const comparison = left < right;
+const shifted = left <<right;
+const view = <><box-card title="> export function attributeText">
+  export function bodyText
+  <Leaf data={{ value: /[}]/ }} />
+  {ready ? <span>export function nestedText</span> : "export function expressionText"}
+</box-card></>; export function afterMarkup() {}
+const inline = <Leaf />; export function afterSelfClosing() {}
+"#,
+            ),
+        ] {
+            fs::write(dir.path().join(name), source).unwrap();
+        }
+        assert_eq!(
+            render_map(dir.path(), 1024).unwrap(),
+            concat!(
+                "# Codemap\n\n",
+                "    contexts.mjs\n        function matches\n",
+                "        function returned\n        function next\n",
+                "    types.ts\n        function afterAssertion\n",
+                "    view.tsx\n        function afterMarkup\n        function afterSelfClosing\n",
+            ),
         );
     }
 
