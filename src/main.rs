@@ -6,6 +6,8 @@ mod gate;
 mod git;
 mod policy;
 mod promote;
+#[allow(dead_code)] // CHANGED: Used by the upcoming dispatch and scout commands.
+mod routing; // CHANGED
 mod runner;
 mod templates;
 
