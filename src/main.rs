@@ -1,15 +1,17 @@
 mod adapters;
 mod cli;
 mod codemap; // CHANGED
+mod dispatch;
 mod doctor;
 mod eval;
 mod gate;
 mod git;
 mod policy;
+mod process;
 mod promote;
-#[allow(dead_code)] // CHANGED: Used by the upcoming dispatch and scout commands.
 mod routing; // CHANGED
 mod runner;
+mod scout;
 mod templates;
 
 use clap::Parser;
@@ -29,6 +31,8 @@ fn run(cli: Cli) -> u8 {
         Commands::Promote(args) => promote::run_promote(&args),
         Commands::Doctor(args) => doctor::run_doctor(&args),
         Commands::Codemap(args) => codemap::run_codemap(&args), // CHANGED
+        Commands::Scout(args) => dispatch::run_scout(&args),
+        Commands::Dispatch(args) => dispatch::run_dispatch(&args),
     }
 }
 
