@@ -1,25 +1,41 @@
 {
-  "version": "0.2-draft",
+  "version": "0.2",
   "runners": [
     {
-      "name": "cargo-test",
-      "program": "cargo",
-      "args": ["test"]
+      "id": "cargo-test",
+      "cmd": "cargo",
+      "args": ["test"],
+      "tier": "standard",
+      "capabilities": ["check"],
+      "write_access": false,
+      "allow_orchestrator_select": false
     },
     {
-      "name": "cargo-clippy",
-      "program": "cargo",
-      "args": ["clippy", "--all-targets", "--", "-D", "warnings"]
+      "id": "cargo-clippy",
+      "cmd": "cargo",
+      "args": ["clippy", "--all-targets", "--", "-D", "warnings"],
+      "tier": "standard",
+      "capabilities": ["check"],
+      "write_access": false,
+      "allow_orchestrator_select": false
     },
     {
-      "name": "pytest",
-      "program": "pytest",
-      "args": ["-q"]
+      "id": "pytest",
+      "cmd": "pytest",
+      "args": ["-q"],
+      "tier": "standard",
+      "capabilities": ["check"],
+      "write_access": false,
+      "allow_orchestrator_select": false
     },
     {
-      "name": "npm-test",
-      "program": "npm",
-      "args": ["test"]
+      "id": "npm-test",
+      "cmd": "npm",
+      "args": ["test"],
+      "tier": "standard",
+      "capabilities": ["check"],
+      "write_access": false,
+      "allow_orchestrator_select": false
     }
   ]
 }

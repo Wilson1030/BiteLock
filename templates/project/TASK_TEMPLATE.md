@@ -1,9 +1,16 @@
+---
+dispatch: false
+scope_files: []
+---
+
 # Task Specification Template
 
 ## Goal
 State the single deliverable and why it exists.
 
 ## Scope
+- To opt in to dispatch, set the frontmatter field to true and replace the empty scope with a single-line JSON array of exact repository-relative file paths.
+- In orchestrator mode, an optional frontmatter runner ID requires a nonblank routing reason. Use the fields runner and routing_reason.
 - Allowed files: list exact paths to create or modify.
 - Out of scope: list files and systems that must remain untouched.
 
