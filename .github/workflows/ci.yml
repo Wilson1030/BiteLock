@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run offline unit and integration tests
+        run: cargo test --locked --offline
+
+      - name: Run Clippy with warnings as errors
+        run: cargo clippy --locked --offline --all-targets -- -D warnings
+
+      - name: Build stripped release binary
+        run: cargo build --release --locked --offline
+
+      - name: Zero-network Cargo.lock audit
+        shell: python
+        run: |
+          import re
+          import sys
+          from pathlib import Path
+
+          banned = {"reqwest", "hyper", "tokio", "ureq", "rustls", "openssl"}
+          lock_text = Path("Cargo.lock").read_text(encoding="utf-8")
+          found = sorted(
+              {
+                  m.group(1)
+                  for m in re.finditer(r'(?m)^name\s*=\s*"([^"]+)"', lock_text)
+                  if m.group(1) in banned
+              }
+          )
+          if found:
+              print(f"ERROR: banned network/TLS crates found in Cargo.lock: {found}", file=sys.stderr)
+              sys.exit(1)
+          print("Zero-network Cargo.lock audit passed (0 banned crates).")
+
+      - name: Check stripped release binary size (< 5 MiB)
+        shell: python
+        run: |
+          import os
+          import sys
+          from pathlib import Path
+
+          max_bytes = 5_242_880
+          exe = "bitelock.exe" if os.name == "nt" else "bitelock"
+          bin_path = Path("target") / "release" / exe
+          if not bin_path.is_file():
+              print(f"ERROR: missing release binary at {bin_path}", file=sys.stderr)
+              sys.exit(1)
+          size = bin_path.stat().st_size
+          print(f"Release binary size: {size} bytes (limit: {max_bytes} bytes)")
+          if size >= max_bytes:
+              print(f"ERROR: binary size {size} >= {max_bytes}", file=sys.stderr)
+              sys.exit(1)
+
+      - name: Dogfood bitelock eval, check, and gate
+        run: python scripts/dogfood.py
+
+      - name: Run strict wall-clock gate benchmark
+        run: python scripts/bench_gate.py --strict-wall
