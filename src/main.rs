@@ -6,6 +6,7 @@ mod doctor;
 mod eval;
 mod gate;
 mod git;
+mod merge;
 mod policy;
 mod process;
 mod promote;
@@ -33,6 +34,7 @@ fn run(cli: Cli) -> u8 {
         Commands::Codemap(args) => codemap::run_codemap(&args), // CHANGED
         Commands::Scout(args) => dispatch::run_scout(&args),
         Commands::Dispatch(args) => dispatch::run_dispatch(&args),
+        Commands::Merge(args) => merge::run_merge(&args),
     }
 }
 
