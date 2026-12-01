@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -71,6 +71,9 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      - name: Fetch Cargo dependencies from Cargo.lock
+        run: cargo fetch --locked --target ${{ matrix.target }}
+
       - name: Build release binary
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
@@ -79,7 +82,7 @@ jobs:
       - name: Package release archive and SHA-256 checksum
         shell: python
         env:
-          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           TARGET: ${{ matrix.target }}
           EXT: ${{ matrix.ext }}
           BIN_NAME: ${{ matrix.bin }}
@@ -144,6 +147,8 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
