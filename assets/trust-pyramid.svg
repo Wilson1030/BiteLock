@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-label="Infinite Prompt Patching vs Two-Strike Rule Demotion">
+  <defs>
+    <style>
+      .sans { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      .mono { font-family: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1099" height="479" rx="12" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="36" y="28" width="4" height="22" fill="#D96B27"/>
+  <text x="50" y="45" class="sans" font-size="16" font-weight="700" letter-spacing="0.06em" fill="#ECEFF4">TWO-STRIKE RULE DEMOTION</text>
+  <text x="50" y="65" class="sans" font-size="13" fill="#8B949E">Why deterministic Rust gates replace infinite prompt patching</text>
+  <line x1="36" y1="82" x2="1064" y2="82" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="36" y="98" width="496" height="354" rx="8" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="54" y="114" width="116" height="22" rx="4" fill="#0E1013" stroke="#D94848" stroke-width="1"/>
+  <text x="112" y="129" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#D94848">FRAGILE</text>
+  <text x="184" y="130" class="sans" font-size="15" font-weight="700" fill="#ECEFF4">Infinite Prompt Patching</text>
+  <rect x="54" y="152" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="66" y="177" class="mono" font-size="11.5" font-weight="700" fill="#D94848">01</text>
+  <text x="92" y="177" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Agent repeats mistake</text>
+  <text x="502" y="177" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Skips test or edits protected config</text>
+  <line x1="284" y1="195" x2="284" y2="201" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="280.5,200 287.5,200 284,204" fill="#8B949E"/>
+  <rect x="54" y="206" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="66" y="231" class="mono" font-size="11.5" font-weight="700" fill="#D94848">02</text>
+  <text x="92" y="231" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Human adds prose rule</text>
+  <text x="502" y="231" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Appends warning to CLAUDE.md / AGENTS.md</text>
+  <line x1="284" y1="249" x2="284" y2="255" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="280.5,254 287.5,254 284,258" fill="#8B949E"/>
+  <rect x="54" y="260" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="66" y="285" class="mono" font-size="11.5" font-weight="700" fill="#D94848">03</text>
+  <text x="92" y="285" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Context window bloats</text>
+  <text x="502" y="285" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Prompt rot dilutes critical constraints</text>
+  <line x1="284" y1="303" x2="284" y2="309" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="280.5,308 287.5,308 284,312" fill="#8B949E"/>
+  <rect x="54" y="314" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="66" y="339" class="mono" font-size="11.5" font-weight="700" fill="#D94848">04</text>
+  <text x="92" y="339" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Agent ignores prompt</text>
+  <text x="502" y="339" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Probabilistic compliance fails under load</text>
+  <line x1="284" y1="357" x2="284" y2="363" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="280.5,362 287.5,362 284,366" fill="#8B949E"/>
+  <rect x="54" y="368" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="66" y="393" class="mono" font-size="11.5" font-weight="700" fill="#D94848">05</text>
+  <text x="92" y="393" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Mistake recurs</text>
+  <text x="502" y="393" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Cycle repeats indefinitely</text>
+  <path d="M 54 389 L 45 389 L 45 173 L 50 173" fill="none" stroke="#D94848" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <polygon points="48,169.5 48,176.5 54,173" fill="#D94848"/>
+  <text x="284" y="434" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#D94848">Probabilistic  ·  Context rot  ·  Mistakes recur</text>
+  <rect x="568" y="98" width="496" height="354" rx="8" fill="#16191F" stroke="#2A2F3A" stroke-width="1"/>
+  <rect x="586" y="114" width="116" height="22" rx="4" fill="#0E1013" stroke="#2EA043" stroke-width="1"/>
+  <text x="644" y="129" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#2EA043">DETERMINISTIC</text>
+  <text x="716" y="130" class="sans" font-size="15" font-weight="700" fill="#ECEFF4">Two-Strike Rule Demotion</text>
+  <rect x="586" y="152" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="598" y="177" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">01</text>
+  <text x="624" y="177" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">1st mistake logged</text>
+  <text x="1034" y="177" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Recorded once in .project/DECISIONS.md</text>
+  <line x1="816" y1="195" x2="816" y2="201" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="812.5,200 819.5,200 816,204" fill="#8B949E"/>
+  <rect x="586" y="206" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="598" y="231" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">02</text>
+  <text x="624" y="231" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">2nd occurrence triggers promote</text>
+  <text x="1034" y="231" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Run bitelock promote on recurring issue</text>
+  <line x1="816" y1="249" x2="816" y2="255" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="812.5,254 819.5,254 816,258" fill="#8B949E"/>
+  <rect x="586" y="260" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="598" y="285" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">03</text>
+  <text x="624" y="285" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Demoted to RISK_POLICY.json</text>
+  <text x="1034" y="285" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Compiled into deterministic diff/path rule</text>
+  <line x1="816" y1="303" x2="816" y2="309" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="812.5,308 819.5,308 816,312" fill="#8B949E"/>
+  <rect x="586" y="314" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="598" y="339" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">04</text>
+  <text x="624" y="339" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Enforced by Rust gate</text>
+  <text x="1034" y="339" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Executes in &lt; 20ms with zero LLM tokens</text>
+  <line x1="816" y1="357" x2="816" y2="363" stroke="#8B949E" stroke-width="1.2"/>
+  <polygon points="812.5,362 819.5,362 816,366" fill="#8B949E"/>
+  <rect x="586" y="368" width="460" height="42" rx="5" fill="#0E1013" stroke="#2A2F3A" stroke-width="1"/>
+  <text x="598" y="393" class="mono" font-size="11.5" font-weight="700" fill="#2EA043">05</text>
+  <text x="624" y="393" class="sans" font-size="13" font-weight="600" fill="#ECEFF4">Blocked before git commit</text>
+  <text x="1034" y="393" text-anchor="end" class="mono" font-size="11" fill="#8B949E">Hard exit 1 with actionable fix_hint</text>
+  <text x="816" y="434" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#2EA043">Deterministic  ·  &lt; 20ms gate  ·  Zero token cost</text>
+</svg>
