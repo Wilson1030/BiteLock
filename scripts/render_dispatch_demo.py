@@ -642,28 +642,28 @@ def _ffprobe_stream(path: Path) -> dict:
     probe = subprocess.run(
         [
             "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-            "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames,duration",
+            # // CHANGED: Probe the container as well as the video stream.
+            "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames,duration:format=format_name",
             "-of", "json", str(path),
         ],
         check=True,
         capture_output=True,
         text=True,
     )
-    streams = json.loads(probe.stdout).get("streams", [])
+    info = json.loads(probe.stdout)
+    streams = info.get("streams", [])
     if not streams:
         raise RuntimeError(f"No video stream found in {path}")
-    return streams[0]
+    return {**streams[0], "format_name": info.get("format", {}).get("format_name", "")}
 
 
 def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
     gif_path = assets_dir / "dispatch-demo.gif"
     mp4_path = assets_dir / "dispatch-demo.mp4"
-    if not gif_path.is_file() or gif_path.stat().st_size == 0:
-        raise RuntimeError(f"Missing or empty {gif_path}")
-    if not mp4_path.is_file() or mp4_path.stat().st_size == 0:
-        raise RuntimeError(f"Missing or empty {mp4_path}")
+    for path in (gif_path, mp4_path):
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError(f"Missing or empty {path}")
 
-    # Strict GIF89a + PIL + ffprobe validation
     header = gif_path.read_bytes()[:6]
     if header != b"GIF89a":
         raise RuntimeError(f"Invalid GIF89a header in {gif_path}: {header!r}")
@@ -674,6 +674,8 @@ def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
             raise RuntimeError(f"Expected animated GIF (>1 frame), got {getattr(img, 'n_frames', 1)}")
 
     gif_info = _ffprobe_stream(gif_path)
+    if gif_info["format_name"] != "gif":  # // CHANGED
+        raise RuntimeError(f"Unexpected GIF ffprobe format: {gif_info['format_name']!r}")
     gif_dur = float(gif_info["duration"])
     gif_frames = int(gif_info["nb_read_frames"])
     if gif_info["codec_name"] != "gif" or gif_info["width"] != 1000 or gif_info["height"] != 620:
@@ -681,8 +683,13 @@ def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
     if gif_frames <= 0 or not (20.0 <= gif_dur <= 25.0):
         raise RuntimeError(f"dispatch-demo.gif frames={gif_frames}, duration={gif_dur:.2f}s outside 20.0-25.0s")
 
-    # Strict MP4 H.264 yuv420p + ffprobe validation
+    # // CHANGED: Require both the MP4 header and the probed container.
+    with mp4_path.open("rb") as mp4:
+        if mp4.read(8)[4:8] != b"ftyp":
+            raise RuntimeError(f"Invalid MP4 ftyp box in {mp4_path}")
     mp4_info = _ffprobe_stream(mp4_path)
+    if "mp4" not in mp4_info["format_name"].split(","):
+        raise RuntimeError(f"Unexpected MP4 ffprobe format: {mp4_info['format_name']!r}")
     mp4_dur = float(mp4_info["duration"])
     mp4_frames = int(mp4_info["nb_read_frames"])
     if (

@@ -128,14 +128,14 @@ bitelock doctor --fix
 
 - **Zero-Network Guarantee:** [`Cargo.lock`](Cargo.lock) contains **0** matches for `reqwest`, `hyper`, `tokio`, `ureq`, `rustls`, or `openssl`. No HTTP clients, no telemetry, no API keys.
 - **C-Toolchain-Free Git Integration:** Invokes system `git` via `std::process::Command` with lossy UTF-8 decoding and POSIX `/` path normalization before glob matching.
-- **Measured Footprint & Latency (`fcfdfa65bac9`, Windows 11, Git `2.55.0.windows.5`, `rustc 1.100.1`, `scripts/bench_gate.py --strict-wall`):**
+- **Measured Footprint & Latency:** `scripts/bench_gate.py --strict-wall` on the specific Windows host used for the `1136302` check (Git `2.55.0.windows.5`, `rustc 1.100.1`). The release source was inherited from `fcfdfa65bac9`.
 
 | Metric | Measured Value | Notes |
 | :--- | ---: | :--- |
 | **Stripped Release Binary (`bitelock.exe`)** | **4.13 MiB** (`4,328,960` B) | Built with `lto = "fat"`, `opt-level = "z"`, `panic = "abort"` (`< 5 MiB` bar) |
-| **Binary Cold-Start Median (`bitelock --version`)** | **5.04 ms** | 10-run median (v0.1 baseline was `4.386 ms`) |
-| **Windows Single `git diff` Spawn Median** | **27.843 ms** | OS MSYS2 `git.exe` process-creation floor on Windows |
-| **Windows `bitelock gate --staged` Wall Median** | **38.416 ms** | End-to-end 10-run median on this host; exceeds 20 ms strict-wall bar on Windows because MSYS2 `git.exe` spawn alone takes `27.843 ms` |
+| **Binary Cold-Start Median (`bitelock --version`)** | **4.363 ms** | 10 runs |
+| **Standalone `git diff --cached` Median** | **21.117 ms** | 10 runs with `--unified=0 --no-color` |
+| **`bitelock gate --staged` Wall Median** | **30.974 ms** | End-to-end median over 10 runs, above the 20 ms strict-wall bar on this host |
 
 ---
 

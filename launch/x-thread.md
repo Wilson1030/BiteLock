@@ -63,9 +63,9 @@ In v0.2, `bitelock` also orchestrates parallel local agents safely:
 ## Post 6/6
 Zero telemetry. Zero API keys. Zero network crates in `Cargo.lock`.
 
-Just a single MIT-licensed Rust binary (`5.04 ms` cold-start) that keeps coding agents honest.
+Just a single MIT-licensed Rust binary that keeps coding agents honest.
 
 Install in 1 line:
 `npx bitelock init` or `brew install bitelock/tap/bitelock`
 
-Repo + full benchmark suite (pre-release local bundle): https://github.com/bitelock/bitelock
+Planned repository URL (pre-release, unpublished pending Gate C): https://github.com/bitelock/bitelock
