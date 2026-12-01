@@ -85,22 +85,33 @@ mod tests {
 
     #[test]
     fn embedded_runners_json_is_valid_argument_array_schema() {
-        let val: serde_json::Value =
-            serde_json::from_str(RUNNERS_JSON).expect("runners.json must be valid JSON");
-        let runners = val
-            .get("runners")
-            .and_then(|v| v.as_array())
-            .expect("runners.json must contain a 'runners' array");
-        assert!(!runners.is_empty());
-        for runner in runners {
-            assert!(runner.get("name").and_then(|v| v.as_str()).is_some());
-            assert!(runner.get("program").and_then(|v| v.as_str()).is_some());
-            let args = runner
-                .get("args")
-                .and_then(|v| v.as_array())
-                .expect("each runner must use an 'args' array");
-            assert!(args.iter().all(|a| a.is_string()));
-            assert!(runner.get("cmd").is_none(), "no shell cmd strings allowed");
+        // CHANGED: Use the strict parser and check exact argv and empty default authority.
+        use crate::routing::{Capability, RoutingMode, RunnerConfig, Tier};
+        let json: serde_json::Value = serde_json::from_str(RUNNERS_JSON).unwrap();
+        assert_eq!(json["version"], "0.2");
+        let config = RunnerConfig::parse(RUNNERS_JSON.as_bytes()).unwrap();
+        assert_eq!(config.routing_mode, RoutingMode::UserLocked);
+        assert!(config.default_worker.is_none());
+        assert!(config.scout.is_none());
+        let expected = [
+            ("cargo-test", "cargo", &["test"][..]),
+            (
+                "cargo-clippy",
+                "cargo",
+                &["clippy", "--all-targets", "--", "-D", "warnings"][..],
+            ),
+            ("pytest", "pytest", &["-q"][..]),
+            ("npm-test", "npm", &["test"][..]),
+        ];
+        assert_eq!(json["runners"].as_array().unwrap().len(), expected.len());
+        for (id, cmd, args) in expected {
+            let runner = config.runner(id).unwrap();
+            assert_eq!(runner.cmd, cmd);
+            assert_eq!(runner.args, args);
+            assert_eq!(runner.tier, Tier::Standard);
+            assert_eq!(runner.capabilities, [Capability::Check]);
+            assert!(!runner.write_access);
+            assert!(!runner.allow_orchestrator_select);
         }
     }
 
