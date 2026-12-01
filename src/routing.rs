@@ -2,6 +2,7 @@
 
 use crate::policy::{compile_globset, is_immutable_protected_path};
 use globset::GlobSet;
+use markdown::{mdast::Node, to_mdast, Constructs, ParseOptions}; // CHANGED
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -345,7 +346,8 @@ pub(crate) fn parse_task(filename: &str, markdown: &str) -> Result<Option<Task>>
         return Ok(None);
     }
     let fields = task_fields(&header).map_err(invalid)?;
-    let title = first_h1(lines).ok_or_else(|| invalid("expected an H1 after frontmatter"))?;
+    let body = lines.collect::<Vec<_>>().join("\n"); // CHANGED
+    let title = first_h1(&body).ok_or_else(|| invalid("expected an H1 after frontmatter"))?; // CHANGED
     let scope = fields
         .get("scope_files")
         .ok_or_else(|| invalid("missing scope_files"))?;
@@ -390,256 +392,43 @@ fn task_fields<'a>(
     Ok(fields)
 }
 
-// CHANGED: Recognize H1s at the document block boundary, then keep the title's source text.
-fn first_h1<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut paragraph = Vec::new();
-    let mut container: Option<TitleContainer> = None;
-    while let Some(raw) = lines.next() {
-        let indent = indent_width(raw, 0);
-        let line = raw.trim_start_matches([' ', '\t']);
-        if container
-            .as_mut()
-            .is_some_and(|active| active.continues(line, indent))
-        {
-            continue;
+// CHANGED: Use CommonMark block order and retain the heading's literal inline source.
+fn first_h1(body: &str) -> Option<String> {
+    let options = ParseOptions {
+        constructs: Constructs {
+            attention: false,
+            autolink: false,
+            character_escape: false,
+            character_reference: false,
+            code_text: false,
+            hard_break_escape: false,
+            hard_break_trailing: false,
+            html_text: false,
+            label_start_image: false,
+            label_start_link: false,
+            label_end: false,
+            ..Constructs::default()
+        },
+        ..ParseOptions::default()
+    };
+    let document = to_mdast(body, &options).ok()?;
+    let mut pending = vec![&document];
+    while let Some(node) = pending.pop() {
+        if matches!(node, Node::Heading(heading) if heading.depth == 1) {
+            let title = node
+                .to_string()
+                .lines()
+                .flat_map(|line| line.split('\r'))
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join(" ");
+            return (!title.is_empty()).then_some(title);
         }
-        container = None;
-        match title_block(line, indent, !paragraph.is_empty()) {
-            TitleBlock::Paragraph => {
-                paragraph.push(line.trim_end());
-                continue;
-            }
-            TitleBlock::Atx(Some(title)) => return Some(title.to_owned()),
-            TitleBlock::Setext(true) => return Some(paragraph.join(" ")),
-            TitleBlock::Html(end) if !end.matches(line) => {
-                lines.by_ref().find(|line| end.matches(line));
-            }
-            TitleBlock::Fence(marker, width) => {
-                lines.by_ref().find(|raw| {
-                    let line = raw.trim_start_matches(' ');
-                    let count = line.bytes().take_while(|byte| *byte == marker).count();
-                    raw.len() - line.len() <= 3
-                        && count >= width
-                        && line[count..].trim_matches([' ', '\t']).is_empty()
-                });
-            }
-            TitleBlock::Container(width, content) => {
-                container = Some(TitleContainer::new(width, content));
-            }
-            _ => {}
+        if let Some(children) = node.children() {
+            pending.extend(children.iter().rev());
         }
-        paragraph.clear();
     }
     None
-}
-
-// CHANGED: Block openers are checked in CommonMark precedence order.
-enum TitleBlock<'a> {
-    Blank,
-    Paragraph,
-    Other,
-    Atx(Option<&'a str>),
-    Setext(bool),
-    Fence(u8, usize),
-    Html(HtmlEnd),
-    Container(Option<usize>, &'a str),
-}
-
-fn title_block(line: &str, indent: usize, paragraph: bool) -> TitleBlock<'_> {
-    let text = line.trim_end_matches([' ', '\t']);
-    let Some(marker) = text.bytes().next() else {
-        return TitleBlock::Blank;
-    };
-    if indent >= 4 {
-        return if paragraph {
-            TitleBlock::Paragraph
-        } else {
-            TitleBlock::Other
-        };
-    }
-    let width = text.bytes().take_while(|byte| *byte == marker).count();
-    match marker {
-        b'#' if width <= 6 && (width == text.len() || text[width..].starts_with([' ', '\t'])) => {
-            return TitleBlock::Atx((width == 1).then(|| atx_h1(text)).flatten());
-        }
-        b'-' | b'=' if paragraph && width == text.len() => {
-            return TitleBlock::Setext(marker == b'=');
-        }
-        b'\x60' | b'~' if width >= 3 && (marker == b'~' || !text[width..].contains('\x60')) => {
-            return TitleBlock::Fence(marker, width);
-        }
-        b'<' => {
-            if let Some(end) = html_block(text, paragraph) {
-                return TitleBlock::Html(end);
-            }
-        }
-        b'-' | b'*' | b'_' if thematic_break(text, marker) => return TitleBlock::Other,
-        _ => {}
-    }
-    if let Some(content) = line.strip_prefix('>') {
-        let content = content.strip_prefix([' ', '\t']).unwrap_or(content);
-        return TitleBlock::Container(None, content);
-    }
-    if let Some((width, content)) = list_item(line, indent, paragraph) {
-        return TitleBlock::Container(Some(width), content);
-    }
-    TitleBlock::Paragraph
-}
-
-fn thematic_break(line: &str, marker: u8) -> bool {
-    let mut markers = 0;
-    for byte in line.bytes() {
-        if byte == marker {
-            markers += 1;
-        } else if !matches!(byte, b' ' | b'\t') {
-            return false;
-        }
-    }
-    markers >= 3
-}
-
-fn indent_width(line: &str, start: usize) -> usize {
-    line.bytes()
-        .take_while(|byte| matches!(byte, b' ' | b'\t'))
-        .fold(start, |column, byte| {
-            column + if byte == b' ' { 1 } else { 4 - column % 4 }
-        })
-        - start
-}
-
-// CHANGED: Keep list and quote content out of the task document's title.
-struct TitleContainer {
-    list_indent: Option<usize>,
-    lazy: bool,
-}
-
-impl TitleContainer {
-    fn new(list_indent: Option<usize>, content: &str) -> Self {
-        Self {
-            list_indent,
-            lazy: Self::paragraph(
-                content.trim_start_matches([' ', '\t']),
-                indent_width(content, 0),
-                false,
-            ),
-        }
-    }
-
-    fn paragraph(line: &str, indent: usize, continuing: bool) -> bool {
-        matches!(
-            title_block(line, indent, continuing),
-            TitleBlock::Paragraph | TitleBlock::Setext(true)
-        )
-    }
-
-    fn continues(&mut self, line: &str, indent: usize) -> bool {
-        if let Some(width) = self.list_indent {
-            if indent >= width || line.is_empty() {
-                self.lazy = Self::paragraph(line, indent.saturating_sub(width), self.lazy);
-                return true;
-            }
-        }
-        self.lazy && Self::paragraph(line, indent, true)
-    }
-}
-
-fn list_item(line: &str, indent: usize, paragraph: bool) -> Option<(usize, &str)> {
-    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-    let marker = match (digits, line.as_bytes().get(digits)) {
-        (0, Some(b'-' | b'+' | b'*')) => 1,
-        (1..=9, Some(b'.' | b')')) if !paragraph || &line[..digits] == "1" => digits + 1,
-        _ => return None,
-    };
-    let rest = &line[marker..];
-    let content = rest.trim_start_matches([' ', '\t']);
-    if (paragraph && content.is_empty()) || (!rest.is_empty() && rest.len() == content.len()) {
-        return None;
-    }
-    let column = indent + marker;
-    let padding = indent_width(rest, column);
-    if (1..=4).contains(&padding) {
-        Some((column + padding, content))
-    } else {
-        Some((column + 1, rest.strip_prefix(' ').unwrap_or(rest)))
-    }
-}
-
-// CHANGED: HTML blocks have seven opener types and two styles of termination.
-enum HtmlEnd {
-    Blank,
-    Literal(&'static str),
-    RawTag,
-}
-
-impl HtmlEnd {
-    fn matches(&self, line: &str) -> bool {
-        match self {
-            Self::Blank => line.trim_matches([' ', '\t']).is_empty(),
-            Self::Literal(end) => line.contains(end),
-            Self::RawTag => ["</script>", "</pre>", "</style>", "</textarea>"]
-                .iter()
-                .any(|end| {
-                    line.as_bytes()
-                        .windows(end.len())
-                        .any(|part| part.eq_ignore_ascii_case(end.as_bytes()))
-                }),
-        }
-    }
-}
-
-fn html_block(line: &str, paragraph: bool) -> Option<HtmlEnd> {
-    const RAW_TAGS: [&str; 4] = ["script", "pre", "style", "textarea"];
-    const BLOCK_TAGS: &str = concat!(
-        "address article aside base basefont blockquote body caption center col colgroup ",
-        "dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset ",
-        "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav ",
-        "noframes ol optgroup option p param search section source summary table tbody td tfoot th ",
-        "thead title tr track ul"
-    );
-    // Type 7 recognizes a complete CommonMark HTML tag on a line outside a paragraph.
-    static COMPLETE_TAG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(concat!(
-            r#"\A(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9:._-]*"#,
-            r#"(?:[ \t]*=[ \t]*(?:[^"'=<>`\x00-\x20]+|'[^']*'|"[^"]*"))?)*[ \t]*/?>"#,
-            r"|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)\z",
-        ))
-        .expect("valid CommonMark tag grammar")
-    });
-    for (start, end) in [("<!--", "-->"), ("<?", "?>"), ("<![CDATA[", "]]>")] {
-        if line.starts_with(start) {
-            return Some(HtmlEnd::Literal(end));
-        }
-    }
-    if line.starts_with("<!") && line.as_bytes().get(2).is_some_and(u8::is_ascii_alphabetic) {
-        return Some(HtmlEnd::Literal(">"));
-    }
-    let tag = &line[1..];
-    let name_and_rest = tag.strip_prefix('/').unwrap_or(tag);
-    let length = name_and_rest
-        .bytes()
-        .take_while(u8::is_ascii_alphanumeric)
-        .count();
-    let (name, rest) = name_and_rest.split_at(length);
-    let boundary = rest.is_empty() || rest.starts_with([' ', '\t', '>']);
-    let matches_name = |tag: &str| tag.eq_ignore_ascii_case(name);
-    if !tag.starts_with('/') && boundary && RAW_TAGS.into_iter().any(matches_name) {
-        return Some(HtmlEnd::RawTag);
-    }
-    ((boundary || rest.starts_with("/>")) && BLOCK_TAGS.split_ascii_whitespace().any(matches_name)
-        || (!paragraph && COMPLETE_TAG.is_match(line)))
-    .then_some(HtmlEnd::Blank)
-}
-
-fn atx_h1(line: &str) -> Option<&str> {
-    let title = line[1..].trim();
-    let text = title.trim_end_matches('#');
-    if text.is_empty() {
-        None
-    } else if text.ends_with([' ', '\t']) {
-        Some(text.trim_end())
-    } else {
-        Some(title)
-    }
 }
 
 fn windows_alias(part: &str) -> bool {
@@ -1300,10 +1089,10 @@ mod tests {
         assert_eq!(task.title, "Actual task title");
 
         let body = "  <SECTION class=\"sample\">\n</SECTION>\n# Still in HTML\n \t\nSetext title\n============";
-        assert_eq!(first_h1(body.lines()).as_deref(), Some("Setext title"));
+        assert_eq!(first_h1(body).as_deref(), Some("Setext title"));
         let body = "<diversion example\n# Heading outside known block tags";
         assert_eq!(
-            first_h1(body.lines()).as_deref(),
+            first_h1(body).as_deref(),
             Some("Heading outside known block tags")
         );
     }
@@ -1334,17 +1123,13 @@ mod tests {
             ),
             ("</custom-tag>\n# Hidden", "\n\n"),
         ] {
-            assert_eq!(first_h1(block.lines()), None, "{block}");
+            assert_eq!(first_h1(block), None, "{block}");
             let body = format!("{block}{separator}# Real heading");
-            assert_eq!(
-                first_h1(body.lines()).as_deref(),
-                Some("Real heading"),
-                "{body}"
-            );
+            assert_eq!(first_h1(&body).as_deref(), Some("Real heading"), "{body}");
         }
         let body = "Title starts here\n<custom-tag>\n===";
         assert_eq!(
-            first_h1(body.lines()).as_deref(),
+            first_h1(body).as_deref(),
             Some("Title starts here <custom-tag>")
         );
     }
@@ -1357,24 +1142,77 @@ mod tests {
             "- - -\n===",
             "- List item\n===",
             "1. List item\n  ===",
-            "- item\n  # Nested list heading",
-            "> # Nested quote heading",
             "## Level two\n===",
             "Setext level two\n---\n===",
         ] {
-            assert_eq!(first_h1(block.lines()), None, "{block}");
+            assert_eq!(first_h1(block), None, "{block}");
             let body = format!("{block}\n\n# Real heading");
-            assert_eq!(
-                first_h1(body.lines()).as_deref(),
-                Some("Real heading"),
-                "{body}"
-            );
+            assert_eq!(first_h1(&body).as_deref(), Some("Real heading"), "{body}");
         }
         let body = "  **First** &amp; `code`\n    next line\n===\n# Later heading";
         assert_eq!(
-            first_h1(body.lines()).as_deref(),
+            first_h1(body).as_deref(),
             Some("**First** &amp; `code` next line")
         );
+    }
+
+    // CHANGED: Nested H1s participate in document order, and a blank first H1 fails.
+    #[test]
+    fn selects_the_first_h1_at_any_depth() {
+        for (body, title) in [
+            ("- item\n  # Nested list heading", "Nested list heading"),
+            ("> # Nested quote heading", "Nested quote heading"),
+            ("- # List heading", "List heading"),
+            (
+                "- > First `code\n  > span` &amp;\n  > ===",
+                "First `code span` &amp;",
+            ),
+        ] {
+            assert_eq!(first_h1(body).as_deref(), Some(title), "{body}");
+            let with_later = format!("{body}\n\n# Later heading");
+            assert_eq!(
+                first_h1(&with_later).as_deref(),
+                Some(title),
+                "{with_later}"
+            );
+        }
+        for body in [
+            "#",
+            "# ###",
+            "#\n\n# Later heading",
+            "> #\n\n# Later heading",
+        ] {
+            let task = format!("---\ndispatch: true\nscope_files: [\"file.txt\"]\n---\n{body}");
+            assert_eq!(
+                parse_task("T44.md", &task).unwrap_err(),
+                RoutingError::Invalid("T44.md: expected an H1 after frontmatter".to_owned()),
+                "{body}"
+            );
+        }
+    }
+
+    // CHANGED: A link definition is excluded from a Setext H1's source.
+    #[test]
+    fn parses_setext_headings_after_reference_definitions() {
+        let body = "[manual]: /help\nRouting overview\n===";
+        assert_eq!(first_h1(body).as_deref(), Some("Routing overview"));
+        let body = "[manual]: /help\n===";
+        assert_eq!(first_h1(body), None);
+        let body = "[manual]: /help\n# [Routing][manual] \\#";
+        assert_eq!(first_h1(body).as_deref(), Some(r"[Routing][manual] \#"));
+    }
+
+    // CHANGED: Lazy continuations inside containers cannot become Setext H1s.
+    #[test]
+    fn ignores_setext_lookalikes_after_lazy_continuations() {
+        for opener in ["- alpha", "> alpha", "- > alpha", "- - alpha"] {
+            let body = format!("{opener}\ncontinuation\n===\n\n# Routing overview");
+            assert_eq!(
+                first_h1(&body).as_deref(),
+                Some("Routing overview"),
+                "{body}"
+            );
+        }
     }
 
     // CHANGED: Backtick info may invalidate a fence, while tilde info can include a backtick.
@@ -1385,11 +1223,7 @@ mod tests {
             "~~~ text `\n# Hidden\n~~~\n# Real heading",
             "````\n```\n    ````\n# Hidden\n````\n# Real heading",
         ] {
-            assert_eq!(
-                first_h1(body.lines()).as_deref(),
-                Some("Real heading"),
-                "{body}"
-            );
+            assert_eq!(first_h1(body).as_deref(), Some("Real heading"), "{body}");
         }
     }
 
