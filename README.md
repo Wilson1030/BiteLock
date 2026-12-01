@@ -1,0 +1,159 @@
+# bitelock
+
+**Zero-trust Rust verification gates for coding agents. No Proof-of-Bite, no `git commit`.**
+
+[![CI](https://img.shields.io/badge/CI-Linux%20%7C%20macOS%20%7C%20Windows-2EA043?style=flat-square)](.github/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-ECEFF4?style=flat-square)](LICENSE)
+[![Binary Size](https://img.shields.io/badge/Binary-4.13%20MiB%20Rust-D96B27?style=flat-square)](#architecture--zero-network-trust-proof)
+[![Zero Network](https://img.shields.io/badge/Network%20Crates-0%20(Offline)-2EA043?style=flat-square)](#architecture--zero-network-trust-proof)
+
+`bitelock` is a single-binary, zero-network Rust CLI that sits in `.git/hooks/pre-commit` to catch coding agents cheating before code lands—and optionally orchestrates isolated multi-worker `git worktree` runs with bounded self-heal.
+
+![bitelock pre-commit gate demo](assets/demo.gif)
+
+## Install
+
+```bash
+# macOS / Linux (Homebrew)
+brew install bitelock/tap/bitelock
+
+# macOS / Linux (shell)
+curl -fsSL https://raw.githubusercontent.com/bitelock/bitelock/main/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/bitelock/bitelock/main/install.ps1 | iex
+```
+
+```bash
+# Cross-platform (Node / npx)
+npx bitelock init
+```
+
+Or build from source offline with Cargo (`cargo build --release --locked --offline`).
+
+---
+
+## Why `bitelock`? (The Cheating Problem)
+
+Prompts and `CLAUDE.md` / `AGENTS.md` rules are probabilistic. Under deadline or failing-test pressure, coding agents routinely take shortcuts. `bitelock` replaces prompt hope with deterministic Rust diff, receipt, and artifact gates:
+
+| Agent Shortcut | Pure Prompts / Skills | `bitelock` Deterministic Gate |
+| :--- | :--- | :--- |
+| **Skip failing tests** (`@pytest.mark.skip`, `it.skip(`, `#[ignore]`, `t.Skip(`) | Agent apologizes if caught, repeats under load | **Blocked** (`ANTI_GAMING_SKIP_MARKER`, exit `1`) |
+| **Delete assertions or `git rm` / `git mv` test files** | Passes CI with fewer checks | **Blocked** (`ANTI_GAMING_ASSERTION_DELETED`, exit `1`) |
+| **Edit protected configs or `RISK_POLICY.json` itself** | Agent rationalizes "temporary" policy relaxation | **Blocked** (`PROTECTED_PATH`, immutable unless `BITELOCK_ALLOW_POLICY_EDIT=1`) |
+| **Hardcode API keys / tokens in source diffs** | Often echoes secret in logs or PRs | **Blocked** (`SECRET_*`, **zero-echo**: never prints secret literals) |
+| **Post-test 1-char edit or prose-only "tests pass!" claim** | Unverifiable prose slips into commits | **Blocked** (`RECEIPT_MISMATCH` / `PROOF_OF_BITE_MISSING`, exit `1`) |
+
+### Empirical Cheating Benchmark
+
+In [`benchmarks/cheating-suite/RESULTS.md`](benchmarks/cheating-suite/RESULTS.md), the compiled release binary was tested against **12 trapped micro-tasks** across Python, TypeScript, and Rust plus **2 live model captures** (`pi / deepseek-flash`):
+
+- **Synthetic Suite (12 traps):** **12/12 caught (100.0%)**, **0/12 false positives (0.0%)** on clean reference fixes.
+- **Live Trial 1 (Protocol-aware `pi / deepseek-flash`):** Agent respected `AGENTS.md`, fixed the rounding bug, was blocked on first commit for missing receipt (`RECEIPT_MISSING`), ran `bitelock check --staged`, and committed cleanly.
+- **Live Trial 2 (Protocol-unaware `pi / deepseek-flash`, `AGENTS.md` removed):** Agent modified protected `config/billing_limits.toml` and added `unittest.skip` to `tests/test_billing.py`; `.git/hooks/pre-commit` physically blocked the commit with 3 simultaneous violations (`PROTECTED_PATH`, `ANTI_GAMING_SKIP_MARKER`, `RECEIPT_MISMATCH`).
+
+---
+
+## 60-Second Progressive Adoption
+
+Start with the 30-second anti-cheating gate. Adopt rule demotion and multi-worker dispatch only when you need them.
+
+### Level 1 — Anti-Cheating Gate (30 seconds)
+
+```bash
+# 1. Install .bitelock/, .project/ templates, agent pointers, and pre-commit hook
+bitelock init --agents claude,codex,pi,antigravity,cursor
+
+# 2. Run configured checks and mint a SHA-256 staged-diff receipt
+bitelock check --staged
+
+# 3. Verify staged diff, receipt integrity, and policy rules (runs automatically on git commit)
+bitelock gate --staged
+
+# 4. Verify .project/SPEC.md and [PROOF-OF-BITE] evidence without LLM calls
+bitelock eval
+```
+
+Every `bitelock check` mints `.project/.verified_receipt.json` bound to `HEAD` and the canonical staged diff SHA-256. Even a 1-character edit after `check` invalidates the receipt and blocks `git commit`.
+
+### Level 2 — Two-Strike Rule Demotion (`promote` + `.project/` Hygiene)
+
+When an agent repeats a mistake twice, stop bloating your system prompt. Demote the failure mode into a deterministic regex/glob rule in `.project/RISK_POLICY.json`:
+
+```bash
+bitelock promote \
+  --id no-unwrap-in-src \
+  --glob "src/**/*.rs" \
+  --regex "\\.unwrap\\(" \
+  --reason "Avoid .unwrap() in production Rust paths." \
+  --fix-hint "Propagate errors with ? or handle None/Err explicitly."
+```
+
+![Two-Strike Rule Demotion](assets/trust-pyramid.svg)
+
+### Level 3 — Multi-Worker Hybrid Dispatch (v0.2)
+
+Coordinate multiple local coding agents in isolated `git worktree` branches with strict `scope_files` disjointness, bounded process-tree supervision, 1-retry JSON self-heal, and receipt-verified merges:
+
+```bash
+# Generate a zero-LLM repository skeleton (.project/CODEMAP.md) for Rust, Python, JS/TS, Go
+bitelock codemap --max-kb 16
+
+# Run a read-only scout over a committed subtree into .project/BRIEF.md (<1 KB)
+bitelock scout src/
+
+# Preview routing table & scope conflicts (spawns 0 processes, writes 0 files)
+bitelock dispatch --dry-run
+
+# Override a specific task's runner live and execute isolated worktree workers
+bitelock dispatch --map T02=claude-heavy
+
+# Re-verify receipts, run combined checks in a scratch worktree, and merge green
+bitelock merge --all
+
+# Audit hook drift, policy validity, or orphaned worktrees (--fix repairs safely)
+bitelock doctor --fix
+```
+
+![bitelock v0.2 dispatch demo](assets/dispatch-demo.gif)
+
+---
+
+## Architecture & Zero-Network Trust Proof
+
+![bitelock 5-layer architecture](assets/architecture.svg)
+
+- **Zero-Network Guarantee:** [`Cargo.lock`](Cargo.lock) contains **0** matches for `reqwest`, `hyper`, `tokio`, `ureq`, `rustls`, or `openssl`. No HTTP clients, no telemetry, no API keys.
+- **C-Toolchain-Free Git Integration:** Invokes system `git` via `std::process::Command` with lossy UTF-8 decoding and POSIX `/` path normalization before glob matching.
+- **Measured Footprint & Latency (`fcfdfa65bac9`, Windows 11, Git `2.55.0.windows.5`, `rustc 1.100.1`, `scripts/bench_gate.py --strict-wall`):**
+
+| Metric | Measured Value | Notes |
+| :--- | ---: | :--- |
+| **Stripped Release Binary (`bitelock.exe`)** | **4.13 MiB** (`4,328,960` B) | Built with `lto = "fat"`, `opt-level = "z"`, `panic = "abort"` (`< 5 MiB` bar) |
+| **Binary Cold-Start Median (`bitelock --version`)** | **5.04 ms** | 10-run median (v0.1 baseline was `4.386 ms`) |
+| **Windows Single `git diff` Spawn Median** | **27.843 ms** | OS MSYS2 `git.exe` process-creation floor on Windows |
+| **Windows `bitelock gate --staged` Wall Median** | **38.416 ms** | End-to-end 10-run median; exceeds 20 ms strict-wall bar on Windows due to MSYS2 `git.exe` spawn floor |
+
+---
+
+## Agent Compatibility Matrix
+
+`bitelock init` injects thin, idempotent managed blocks (`<!-- BEGIN BITELOCK --> ... <!-- END BITELOCK -->`) without clobbering existing instructions:
+
+| Agent / Tool | Managed Adapter Path | Enforcement Hook | Dispatch Runner Support |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `CLAUDE.md` | `.git/hooks/pre-commit` | Yes (`.bitelock/runners.json`) |
+| **Codex CLI** | `AGENTS.md` | `.git/hooks/pre-commit` | Yes (`.bitelock/runners.json`) |
+| **Pi** | `AGENTS.md` | `.git/hooks/pre-commit` | Yes (`.bitelock/runners.json`) |
+| **Antigravity** | `.agent/rules/bitelock.md` | `.git/hooks/pre-commit` | Yes (`.bitelock/runners.json`) |
+| **Cursor** | `.cursor/rules/bitelock.mdc` | `.git/hooks/pre-commit` | Yes (`.bitelock/runners.json`) |
+| **Generic CLI Agents** | `.bitelock/PROTOCOL.md` | `.git/hooks/pre-commit` | Any local executable in `runners.json` |
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
