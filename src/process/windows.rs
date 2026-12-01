@@ -363,7 +363,11 @@ impl Tree {
         }
     }
 
-    pub(super) fn active(&mut self) -> io::Result<bool> {
+    // CHANGED: The job handle remains valid after the root has exited.
+    pub(super) fn confirm_inactive(&mut self) -> io::Result<bool> {
+        if self.try_wait()?.is_none() {
+            return Ok(false);
+        }
         let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         unsafe {
             win32(QueryInformationJobObject(
@@ -374,7 +378,7 @@ impl Tree {
                 null_mut(),
             ))?
         };
-        Ok(accounting.ActiveProcesses != 0)
+        Ok(accounting.ActiveProcesses == 0)
     }
 
     pub(super) fn terminate(&mut self, _: bool) -> io::Result<()> {

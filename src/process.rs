@@ -107,8 +107,7 @@ pub(crate) struct PendingTree {
 
 impl PendingTree {
     pub(crate) fn confirm_inactive(&mut self) -> io::Result<bool> {
-        let reaped = self.tree.try_wait()?.is_some();
-        Ok(reaped && !self.tree.active()?)
+        self.tree.confirm_inactive() // CHANGED: Platform ownership determines when reaping is safe.
     }
 }
 
