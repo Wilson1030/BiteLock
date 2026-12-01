@@ -14,6 +14,14 @@ globset = "0.4"
 markdown = { version = "=1.0.0", default-features = false } # CHANGED
 sha2 = "0.10"
 walkdir = "2"
+syn = { version = "=3.0.10", features = ["full"] }
+ruff_python_ast = "=0.0.23"
+ruff_python_parser = { version = "=0.0.23", default-features = false }
+oxc_allocator = "=0.161.0"
+oxc_ast = "=0.161.0"
+oxc_parser = { version = "=0.161.0", default-features = false }
+oxc_span = "=0.161.0"
+gosyn = "=0.2.16"
 
 [target.'cfg(unix)'.dependencies] # CHANGED
 libc = "0.2.191"
