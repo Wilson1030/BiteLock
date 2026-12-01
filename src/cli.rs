@@ -34,6 +34,15 @@ pub enum Commands {
     Promote(PromoteArgs),
     /// Inspect and optionally repair bitelock installation and hooks
     Doctor(DoctorArgs),
+    /// Generate a deterministic repository map in .project/CODEMAP.md
+    Codemap(CodemapArgs), // CHANGED
+}
+
+#[derive(Debug, Args)] // CHANGED
+pub struct CodemapArgs { // CHANGED
+    /// Maximum output size in KiB
+    #[arg(long, default_value_t = 16)] // CHANGED
+    pub max_kb: usize, // CHANGED
 }
 
 #[derive(Debug, Args)]

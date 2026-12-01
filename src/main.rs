@@ -1,5 +1,6 @@
 mod adapters;
 mod cli;
+mod codemap; // CHANGED
 mod doctor;
 mod eval;
 mod gate;
@@ -27,6 +28,7 @@ fn run(cli: Cli) -> u8 {
         Commands::Eval(args) => eval::run_eval(&args),
         Commands::Promote(args) => promote::run_promote(&args),
         Commands::Doctor(args) => doctor::run_doctor(&args),
+        Commands::Codemap(args) => codemap::run_codemap(&args), // CHANGED
     }
 }
 
