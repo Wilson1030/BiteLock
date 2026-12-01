@@ -289,6 +289,285 @@ pub fn cat_file_blob(git_exe: &Path, repo: &Path, spec: &str) -> Result<Vec<u8>,
     Ok(out.stdout)
 }
 
+/// Parsed entry from `git worktree list --porcelain -z`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeEntry {
+    pub path: PathBuf,
+    pub head: Option<String>,
+    pub branch: Option<String>,
+    pub bare: bool,
+    pub detached: bool,
+    pub locked: bool,
+    pub prunable: bool,
+}
+
+/// Lists all registered Git worktrees for `repo` using lossless NUL-separated output.
+pub fn list_worktrees(git_exe: &Path, repo: &Path) -> Result<Vec<WorktreeEntry>, String> {
+    let out = run_git_sanitized(git_exe, repo, &["worktree", "list", "--porcelain", "-z"])
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "git worktree list failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    let mut entries = Vec::new();
+    let mut current: Option<WorktreeEntry> = None;
+
+    for raw_tok in out.stdout.split(|&b| b == 0) {
+        if raw_tok.is_empty() {
+            if let Some(entry) = current.take() {
+                entries.push(entry);
+            }
+            continue;
+        }
+        let tok = std::str::from_utf8(raw_tok)
+            .map_err(|_| "non-UTF-8 token in git worktree list output".to_string())?;
+        if let Some(raw_path) = tok.strip_prefix("worktree ") {
+            if let Some(prev) = current.take() {
+                entries.push(prev);
+            }
+            let p = PathBuf::from(raw_path);
+            let path = p.canonicalize().map(strip_verbatim).unwrap_or(p);
+            current = Some(WorktreeEntry {
+                path,
+                head: None,
+                branch: None,
+                bare: false,
+                detached: false,
+                locked: false,
+                prunable: false,
+            });
+        } else if let Some(entry) = current.as_mut() {
+            if let Some(head) = tok.strip_prefix("HEAD ") {
+                entry.head = Some(head.to_string());
+            } else if let Some(branch) = tok.strip_prefix("branch ") {
+                entry.branch = Some(branch.to_string());
+            } else if tok == "bare" {
+                entry.bare = true;
+            } else if tok == "detached" {
+                entry.detached = true;
+            } else if tok == "locked" || tok.starts_with("locked ") {
+                entry.locked = true;
+            } else if tok == "prunable" || tok.starts_with("prunable ") {
+                entry.prunable = true;
+            }
+        }
+    }
+    if let Some(entry) = current.take() {
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+
+/// Removes a registered Git worktree forcefully via system Git.
+pub fn remove_worktree_force(git_exe: &Path, repo: &Path, wt_path: &Path) -> Result<(), String> {
+    let wt_str = wt_path.to_string_lossy().into_owned();
+    run_git_sanitized_checked(git_exe, repo, &["worktree", "remove", "--force", &wt_str])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Prunes stale Git worktree metadata entries.
+pub fn prune_worktrees(git_exe: &Path, repo: &Path) -> Result<(), String> {
+    run_git_sanitized_checked(git_exe, repo, &["worktree", "prune"])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Atomically deletes `full_ref` only if it currently resolves to `expected_oid`.
+pub fn delete_ref_expected(
+    git_exe: &Path,
+    repo: &Path,
+    full_ref: &str,
+    expected_oid: &str,
+) -> Result<(), String> {
+    run_git_sanitized_checked(
+        git_exe,
+        repo,
+        &["update-ref", "-d", full_ref, expected_oid],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Resolves `full_ref` to its commit OID if it exists, or returns `Ok(None)` if absent.
+pub fn resolve_ref_optional(
+    git_exe: &Path,
+    repo: &Path,
+    full_ref: &str,
+) -> Result<Option<String>, String> {
+    let out = run_git_sanitized(git_exe, repo, &["show-ref", "--verify", "--hash", full_ref])
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        let oid = String::from_utf8(out.stdout)
+            .map_err(|e| format!("non-UTF-8 OID for {full_ref}: {e}"))?;
+        Ok(Some(oid.trim().to_string()))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Lists `(full_ref, oid)` pairs matching `prefix` (e.g. `refs/heads/bitelock/` or `refs/heads/bitelock/merge-`).
+pub fn list_refs_with_prefix(
+    git_exe: &Path,
+    repo: &Path,
+    prefix: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let pattern = if prefix.ends_with('/') || prefix.ends_with('*') {
+        prefix.to_string()
+    } else {
+        format!("{prefix}*")
+    };
+    let raw = run_git_sanitized_checked(
+        git_exe,
+        repo,
+        &["for-each-ref", "--format=%(refname)\t%(objectname)", &pattern],
+    )
+    .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let (r, oid) = line
+            .split_once('\t')
+            .ok_or_else(|| format!("malformed for-each-ref line: {line:?}"))?;
+        if r.starts_with(prefix) {
+            out.push((r.to_string(), oid.to_string()));
+        }
+    }
+    Ok(out)
+}
+
+/// Returns the parent commit OIDs of `commit_oid` in order.
+pub fn commit_parents(git_exe: &Path, repo: &Path, commit_oid: &str) -> Result<Vec<String>, String> {
+    let raw = run_git_sanitized_checked(
+        git_exe,
+        repo,
+        &["rev-list", "--parents", "-n", "1", commit_oid],
+    )
+    .map_err(|e| e.to_string())?;
+    let mut tokens = raw.split_whitespace();
+    let Some(self_oid) = tokens.next() else {
+        return Err(format!("empty rev-list output for {commit_oid}"));
+    };
+    if self_oid != commit_oid {
+        return Err(format!(
+            "unexpected commit OID {self_oid} from rev-list for {commit_oid}"
+        ));
+    }
+    Ok(tokens.map(str::to_string).collect())
+}
+
+/// Returns the tree OID of `commit_oid`.
+pub fn commit_tree(git_exe: &Path, repo: &Path, commit_oid: &str) -> Result<String, String> {
+    let raw = run_git_sanitized_checked(
+        git_exe,
+        repo,
+        &["rev-parse", "--verify", &format!("{commit_oid}^{{tree}}")],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(raw.trim().to_string())
+}
+
+/// Returns `true` when `ancestor` is an ancestor of `descendant`.
+pub fn is_ancestor(
+    git_exe: &Path,
+    repo: &Path,
+    ancestor: &str,
+    descendant: &str,
+) -> Result<bool, String> {
+    let out = run_git_sanitized(
+        git_exe,
+        repo,
+        &["merge-base", "--is-ancestor", ancestor, descendant],
+    )
+    .map_err(|e| e.to_string())?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(format!(
+            "git merge-base --is-ancestor failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+    }
+}
+
+/// Returns changed normalized POSIX paths between two tree-ish refs (`base..cand`) with
+/// `--no-renames`, rejecting symlinks (`120000`), submodules (`160000`), and lossy/unsafe paths.
+pub fn diff_tree_paths_checked(
+    git_exe: &Path,
+    repo: &Path,
+    base_oid: &str,
+    candidate_oid: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut args = vec![
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-renames",
+        "--raw",
+        "-z",
+    ];
+    if let Some(cand) = candidate_oid {
+        args.push(base_oid);
+        args.push(cand);
+    } else {
+        args.push("--cached");
+        args.push(base_oid);
+    }
+    let out = run_git_sanitized(git_exe, repo, &args).map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "git diff --raw failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    let mut paths = Vec::new();
+    let mut parts = out.stdout.split(|&b| b == 0).filter(|s| !s.is_empty());
+    while let Some(meta_raw) = parts.next() {
+        let meta = std::str::from_utf8(meta_raw)
+            .map_err(|_| "non-UTF-8 diff metadata in git diff --raw".to_string())?;
+        let rest = meta
+            .strip_prefix(':')
+            .ok_or_else(|| format!("malformed git diff --raw record {meta:?}"))?;
+        let mut cols = rest.split_whitespace();
+        let old_mode = cols.next().unwrap_or("");
+        let new_mode = cols.next().unwrap_or("");
+        let _old_oid = cols.next().unwrap_or("");
+        let _new_oid = cols.next().unwrap_or("");
+        let status = cols.next().unwrap_or("");
+        if matches!(old_mode, "120000" | "160000") || matches!(new_mode, "120000" | "160000") {
+            return Err("symlinks and submodules are forbidden in verified diff".to_string());
+        }
+        if status.starts_with('R') || status.starts_with('C') {
+            return Err(format!("unexpected rename/copy status {status:?} in --no-renames diff"));
+        }
+        let path_raw = parts
+            .next()
+            .ok_or_else(|| "missing path token in git diff --raw -z".to_string())?;
+        let path_str = std::str::from_utf8(path_raw)
+            .map_err(|_| "lossy non-UTF-8 path in git diff --raw".to_string())?;
+        if path_str.contains('\\') || path_str.contains('\0') || path_str.starts_with('/') {
+            return Err(format!("unsafe changed path {path_str:?}"));
+        }
+        let norm = normalize_posix_path(path_str);
+        if norm.is_empty()
+            || norm.split('/').any(|seg| {
+                seg.is_empty()
+                    || seg == "."
+                    || seg == ".."
+                    || seg == ".git"
+                    || seg.chars().any(char::is_control)
+            })
+        {
+            return Err(format!("unsafe changed path {path_str:?}"));
+        }
+        paths.push(norm);
+    }
+    Ok(paths)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

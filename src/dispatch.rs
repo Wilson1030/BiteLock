@@ -119,22 +119,26 @@ impl TaskBindingRecord {
                 || receipt.scope != "staged"
                 || receipt.tree_fingerprint != diff_sha
                 || receipt.checks_passed != self.check_names
+                || receipt.timestamp_utc.trim().is_empty()
             {
                 return Err("embedded receipt fields do not match binding record".to_string());
             }
             let _ = (cand, tree);
         }
-        if self.state == RunState::CleanupPending {
+        if self.integration_oid.is_some() || self.selected_task_ids.is_some() {
             if !self.integration_oid.as_deref().is_some_and(is_hex_oid) {
-                return Err("CLEANUP_PENDING record requires valid integration_oid".to_string());
+                return Err("record with integration metadata requires valid integration_oid".to_string());
             }
             if !self
                 .selected_task_ids
                 .as_ref()
-                .is_some_and(|v| !v.is_empty())
+                .is_some_and(|v| !v.is_empty() && v.iter().all(|id| matches!(id.as_bytes(), [b'T', b'0'..=b'9', b'0'..=b'9'])))
             {
-                return Err("CLEANUP_PENDING record requires nonempty selected_task_ids".to_string());
+                return Err("record with integration metadata requires valid nonempty selected_task_ids".to_string());
             }
+        }
+        if self.state == RunState::CleanupPending && self.integration_oid.is_none() {
+            return Err("CLEANUP_PENDING record requires valid integration_oid".to_string());
         }
         Ok(())
     }
@@ -257,11 +261,12 @@ fn open_exclusive_lock(path: &Path) -> Result<File, String> {
         })
 }
 
-fn is_hex_oid(s: &str) -> bool {
+pub(crate) fn is_hex_oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_sha256_hex(s: &str) -> bool {
+#[allow(dead_code)]
+pub(crate) fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -368,11 +373,20 @@ pub fn load_binding(path: &Path) -> Result<TaskBindingRecord, String> {
     Ok(rec)
 }
 
-#[allow(dead_code)] // Exported for T11 merge & doctor recovery.
-pub fn list_run_bindings(common_git_dir: &Path) -> Result<Vec<(PathBuf, TaskBindingRecord)>, String> {
+pub(crate) type ScannedBinding = Result<(PathBuf, TaskBindingRecord), (PathBuf, String)>;
+
+/// Scans all binding JSON files under `<common-git-dir>/bitelock/runs/*/*.json`,
+/// preserving per-file validation/parse errors for `merge` and `doctor` diagnostics.
+pub(crate) fn scan_run_bindings(common_git_dir: &Path) -> Result<Vec<ScannedBinding>, String> {
     let runs_root = common_git_dir.join("bitelock").join("runs");
-    if !runs_root.exists() {
-        return Ok(Vec::new());
+    match fs::symlink_metadata(&runs_root) {
+        Ok(meta) => {
+            if routing::is_link(&meta) || !meta.is_dir() {
+                return Err(format!("unsafe runs directory {}", runs_root.display()));
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("failed to inspect {}: {err}", runs_root.display())),
     }
     let mut out = Vec::new();
     for run_entry in fs::read_dir(&runs_root)
@@ -380,7 +394,10 @@ pub fn list_run_bindings(common_git_dir: &Path) -> Result<Vec<(PathBuf, TaskBind
     {
         let run_entry = run_entry.map_err(|e| format!("read_dir error: {e}"))?;
         let run_path = run_entry.path();
-        if !run_path.is_dir() {
+        let Ok(meta) = fs::symlink_metadata(&run_path) else {
+            continue;
+        };
+        if routing::is_link(&meta) || !meta.is_dir() {
             continue;
         }
         for file_entry in fs::read_dir(&run_path)
@@ -389,11 +406,36 @@ pub fn list_run_bindings(common_git_dir: &Path) -> Result<Vec<(PathBuf, TaskBind
             let file_entry = file_entry.map_err(|e| format!("read_dir error: {e}"))?;
             let path = file_entry.path();
             if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                out.push((path.clone(), load_binding(&path)?));
+                match load_binding(&path) {
+                    Ok(rec) => out.push(Ok((path, rec))),
+                    Err(err) => out.push(Err((path, err))),
+                }
             }
         }
     }
-    out.sort_by(|a, b| a.1.run_id.cmp(&b.1.run_id).then(a.1.task_id.cmp(&b.1.task_id)));
+    out.sort_by(|a, b| {
+        let ka = match a {
+            Ok((p, r)) => (r.run_id.clone(), r.task_id.clone(), p.clone()),
+            Err((p, _)) => (String::new(), String::new(), p.clone()),
+        };
+        let kb = match b {
+            Ok((p, r)) => (r.run_id.clone(), r.task_id.clone(), p.clone()),
+            Err((p, _)) => (String::new(), String::new(), p.clone()),
+        };
+        ka.cmp(&kb)
+    });
+    Ok(out)
+}
+
+#[allow(dead_code)]
+pub fn list_run_bindings(common_git_dir: &Path) -> Result<Vec<(PathBuf, TaskBindingRecord)>, String> {
+    let mut out = Vec::new();
+    for item in scan_run_bindings(common_git_dir)? {
+        match item {
+            Ok(pair) => out.push(pair),
+            Err((_, err)) => return Err(err),
+        }
+    }
     Ok(out)
 }
 
@@ -680,7 +722,9 @@ pub fn run_dispatch(args: &DispatchArgs) -> u8 {
     run_real_dispatch(&cwd, args)
 }
 
-fn load_policy_read_only(repo: &Path) -> Result<Option<(String, Vec<u8>, RiskPolicy)>, u8> {
+pub(crate) fn load_policy_read_only(
+    repo: &Path,
+) -> Result<Option<(String, Vec<u8>, RiskPolicy)>, u8> {
     let candidates = [
         ".bitelock/RISK_POLICY.json",
         ".project/RISK_POLICY.json",
@@ -824,14 +868,14 @@ fn print_dry_run_table(plan: &RoutePlan<'_>) {
     }
 }
 
-struct StatusEntry {
-    x: u8,
-    y: u8,
-    path: String,
-    orig_path: Option<String>,
+pub(crate) struct StatusEntry {
+    pub x: u8,
+    pub y: u8,
+    pub path: String,
+    pub orig_path: Option<String>,
 }
 
-fn parse_status_z(raw: &[u8]) -> Result<Vec<StatusEntry>, String> {
+pub(crate) fn parse_status_z(raw: &[u8]) -> Result<Vec<StatusEntry>, String> {
     let mut entries = Vec::new();
     let mut parts = raw.split(|&b| b == 0).filter(|s| !s.is_empty());
     while let Some(rec) = parts.next() {
@@ -840,8 +884,13 @@ fn parse_status_z(raw: &[u8]) -> Result<Vec<StatusEntry>, String> {
         }
         let x = rec[0];
         let y = rec[1];
-        let path_str = std::str::from_utf8(&rec[3..])
+        let raw_path = std::str::from_utf8(&rec[3..])
             .map_err(|_| "lossy non-UTF-8 changed path in git status".to_string())?;
+        let path_str = if x == b'?' && y == b'?' {
+            raw_path.strip_suffix('/').unwrap_or(raw_path)
+        } else {
+            raw_path
+        };
         let path = validate_changed_rel_path(path_str)?;
         let orig_path = if x == b'R' || x == b'C' || y == b'R' || y == b'C' {
             let orig_bytes = parts
@@ -882,12 +931,12 @@ fn validate_changed_rel_path(raw: &str) -> Result<String, String> {
     Ok(norm)
 }
 
-fn is_managed_checkout_residue(path: &str) -> bool {
+pub(crate) fn is_managed_checkout_residue(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.starts_with(".project/logs/") || lower.starts_with(".bitelock/worktrees/")
 }
 
-fn verify_clean_base_checkout(
+pub(crate) fn verify_clean_base_checkout(
     git_exe: &Path,
     repo: &Path,
     git_dir: &Path,
@@ -950,7 +999,7 @@ fn verify_clean_base_checkout(
     Ok((base_ref, base_oid))
 }
 
-fn verify_pinned_policy(
+pub(crate) fn verify_pinned_policy(
     git_exe: &Path,
     repo: &Path,
     base_oid: &str,
@@ -1921,7 +1970,7 @@ fn verify_worktree_disk_target(wt_canon: &Path, rel_posix: &str) -> Result<(), S
     Ok(())
 }
 
-fn verify_staged_matches_worktree_and_scope(
+pub(crate) fn verify_staged_matches_worktree_and_scope(
     git_exe: &Path,
     wt_canon: &Path,
     scope_files: Option<&[String]>,
