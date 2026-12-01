@@ -42,6 +42,7 @@ pub(crate) enum RoutingMode {
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[allow(dead_code)] // Variants parsed from runners.json for display/schema validation.
 pub(crate) enum Tier {
     Fast,
     Standard,
@@ -62,6 +63,7 @@ pub(crate) struct Runner {
     pub id: String,
     pub cmd: String,
     pub args: Vec<String>,
+    #[allow(dead_code)]
     pub tier: Tier,
     pub capabilities: Vec<Capability>,
     pub write_access: bool,
@@ -200,7 +202,7 @@ impl RunnerConfig {
         self.runners.iter().find(|runner| runner.id == id)
     }
 
-    fn require(&self, id: &str, capability: Capability) -> Result<&Runner> {
+    pub(crate) fn require(&self, id: &str, capability: Capability) -> Result<&Runner> {
         let runner = self
             .runner(id)
             .ok_or_else(|| RoutingError::Invalid(format!("unknown runner {id:?}")))?;
@@ -274,7 +276,7 @@ fn valid_runner_id(id: &str) -> bool {
         })
 }
 
-fn valid_command(command: &str) -> bool {
+pub(crate) fn valid_command(command: &str) -> bool {
     let path = Path::new(command);
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
@@ -505,7 +507,7 @@ pub(crate) fn repo_root(start: &Path) -> Result<PathBuf> {
     )))
 }
 
-fn is_link(metadata: &fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -519,7 +521,7 @@ fn is_link(metadata: &fs::Metadata) -> bool {
 
 // Resolve each component without following links. A lone case match is enough
 // to check safety and detect collisions independently of the host filesystem.
-fn existing_path(root: &Path, relative: &str, directory: bool) -> Result<Option<PathBuf>> {
+pub(crate) fn existing_path(root: &Path, relative: &str, directory: bool) -> Result<Option<PathBuf>> {
     let mut parent = root.to_path_buf();
     let mut components = relative.split('/').peekable();
     while let Some(component) = components.next() {

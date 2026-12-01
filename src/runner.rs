@@ -1,13 +1,17 @@
 use crate::cli::{CheckArgs, OutputFormat};
+use crate::dispatch;
 use crate::gate::{self, VerifiedReceipt};
 use crate::git;
 use crate::policy::{CheckCommand, RiskPolicy, Violation};
+use crate::process::{self, Invocation, Outcome, Output, PendingTree};
 use crate::{EXIT_BLOCK, EXIT_ERROR, EXIT_PASS};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_TAIL_LINES: usize = 20;
 const MAX_TAIL_CHARS: usize = 2000;
@@ -82,7 +86,22 @@ fn bounded_failure_tail(stdout: &[u8], stderr: &[u8]) -> String {
 }
 
 fn run_single_check_command(repo: &Path, check: &CheckCommand) -> Result<Option<CheckFailure>, String> {
-    let output = if cfg!(windows) {
+    let output = if let Some(ref args) = check.args {
+        let program = dispatch::resolve_executable(&check.cmd, &[repo])?;
+        let mut command = Command::new(&program);
+        command.args(args).current_dir(repo).stdin(Stdio::null());
+        for (k, v) in dispatch::sanitized_child_env(&[]) {
+            match v {
+                Some(val) => {
+                    command.env(k, val);
+                }
+                None => {
+                    command.env_remove(k);
+                }
+            }
+        }
+        command.output()
+    } else if cfg!(windows) {
         Command::new("cmd")
             .args(["/C", &check.cmd])
             .current_dir(repo)
@@ -104,6 +123,186 @@ fn run_single_check_command(repo: &Path, check: &CheckCommand) -> Result<Option<
             tail: bounded_failure_tail(&output.stdout, &output.stderr),
         }))
     }
+}
+
+pub(crate) enum SupervisedCheckError {
+    SetupOrIo(String),
+    Cleanup {
+        source: String,
+        pending: Box<PendingTree>,
+    },
+}
+
+pub(crate) fn remove_stale_receipt(repo: &Path) -> Result<(), String> {
+    let path = gate::receipt_path(repo);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if crate::routing::is_link(&meta) || !meta.is_file() {
+                return Err(format!("unsafe receipt path {}", path.display()));
+            }
+            fs::remove_file(&path)
+                .map_err(|err| format!("failed to remove stale receipt {}: {err}", path.display()))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!("failed to inspect receipt {}: {err}", path.display())),
+    }
+}
+
+fn safe_log_segment(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_staged_checks_supervised(
+    repo: &Path,
+    git_exe: &Path,
+    policy: &RiskPolicy,
+    resolved_programs: &[PathBuf],
+    env: &[(OsString, Option<OsString>)],
+    log_dir: &Path,
+    timeout: Duration,
+    cancelled: &AtomicBool,
+) -> Result<CheckReport, SupervisedCheckError> {
+    policy
+        .validate_for_dispatch()
+        .map_err(|e| SupervisedCheckError::SetupOrIo(e.to_string()))?;
+    if resolved_programs.len() != policy.checks.len() {
+        return Err(SupervisedCheckError::SetupOrIo(
+            "resolved check program count mismatch".to_string(),
+        ));
+    }
+    let repo_canon = repo
+        .canonicalize()
+        .map(git::strip_verbatim)
+        .map_err(|e| SupervisedCheckError::SetupOrIo(format!("canonicalize repo: {e}")))?;
+    remove_stale_receipt(&repo_canon).map_err(SupervisedCheckError::SetupOrIo)?;
+
+    let mut checks_passed = Vec::new();
+    for (idx, (check, program)) in policy.checks.iter().zip(resolved_programs).enumerate() {
+        let prog_canon = program
+            .canonicalize()
+            .map(git::strip_verbatim)
+            .map_err(|e| SupervisedCheckError::SetupOrIo(format!("check '{}': {e}", check.name)))?;
+        if prog_canon.starts_with(&repo_canon) {
+            return Err(SupervisedCheckError::SetupOrIo(format!(
+                "check '{}' executable '{}' cannot reside inside candidate worktree",
+                check.name,
+                program.display()
+            )));
+        }
+        let args: Vec<OsString> = check
+            .args
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let safe_name = safe_log_segment(&check.name);
+        let stdout_log = log_dir.join(format!("check-{idx}-{safe_name}.stdout.log"));
+        let stderr_log = log_dir.join(format!("check-{idx}-{safe_name}.stderr.log"));
+        let report = process::run(
+            Invocation {
+                program,
+                cwd: &repo_canon,
+                args: &args,
+                env,
+            },
+            Output::Logs {
+                stdout: &stdout_log,
+                stderr: &stderr_log,
+            },
+            timeout,
+            cancelled,
+        )
+        .map_err(|err| match err {
+            process::Error::Setup(e) => {
+                SupervisedCheckError::SetupOrIo(format!("check '{}' setup failed: {e}", check.name))
+            }
+            process::Error::Cleanup {
+                source, pending, ..
+            } => SupervisedCheckError::Cleanup {
+                source: format!("check '{}' cleanup unconfirmed: {source}", check.name),
+                pending,
+            },
+        })?;
+
+        if !matches!(report.outcome, Outcome::Exited(s) if s.success()) {
+            let exit_code = match report.outcome {
+                Outcome::Exited(s) => s.code(),
+                _ => None,
+            };
+            let mut tail = bounded_failure_tail(&report.stdout, &report.stderr);
+            if exit_code.is_none() {
+                let prefix = format!("supervisor outcome: {}", report.outcome);
+                tail = if tail.is_empty() {
+                    prefix
+                } else {
+                    format!("{prefix}\n{tail}")
+                };
+            }
+            return Ok(CheckReport {
+                passed: false,
+                scope: "staged".to_string(),
+                checks_passed,
+                failed_check: Some(CheckFailure {
+                    name: check.name.clone(),
+                    exit_code,
+                    tail,
+                }),
+                violations: Vec::new(),
+                receipt: None,
+            });
+        }
+        checks_passed.push(check.name.clone());
+    }
+
+    let violations = gate::run_static_checks(&repo_canon, policy, true)
+        .map_err(SupervisedCheckError::SetupOrIo)?;
+    if !violations.is_empty() {
+        return Ok(CheckReport {
+            passed: false,
+            scope: "staged".to_string(),
+            checks_passed,
+            failed_check: None,
+            violations,
+            receipt: None,
+        });
+    }
+
+    let head = git::run_git_sanitized_checked(
+        git_exe,
+        &repo_canon,
+        &["rev-parse", "--verify", "HEAD^{commit}"],
+    )
+    .map_err(|e| SupervisedCheckError::SetupOrIo(e.to_string()))?
+    .trim()
+    .to_string();
+    let diff = git::run_git_sanitized_checked(
+        git_exe,
+        &repo_canon,
+        &["diff", "--cached", "--unified=0", "--no-color"],
+    )
+    .map_err(|e| SupervisedCheckError::SetupOrIo(e.to_string()))?;
+    let tree_fingerprint = git::canonical_diff_sha256(&diff);
+    let receipt = VerifiedReceipt {
+        head,
+        scope: "staged".to_string(),
+        tree_fingerprint,
+        checks_passed: checks_passed.clone(),
+        timestamp_utc: format_utc_timestamp(SystemTime::now()),
+    };
+    write_receipt_atomic(&repo_canon, &receipt).map_err(SupervisedCheckError::SetupOrIo)?;
+
+    Ok(CheckReport {
+        passed: true,
+        scope: "staged".to_string(),
+        checks_passed,
+        failed_check: None,
+        violations: Vec::new(),
+        receipt: Some(receipt),
+    })
 }
 
 fn write_receipt_atomic(repo: &Path, receipt: &VerifiedReceipt) -> Result<(), String> {
@@ -313,6 +512,7 @@ mod tests {
             checks: vec![CheckCommand {
                 name: "pass_cmd".to_string(),
                 cmd: "echo check-ok".to_string(),
+                args: None,
             }],
             ..RiskPolicy::default()
         };
@@ -353,6 +553,7 @@ mod tests {
             checks: vec![CheckCommand {
                 name: "failing".to_string(),
                 cmd: fail_cmd.to_string(),
+                args: None,
             }],
             ..RiskPolicy::default()
         };
@@ -384,6 +585,7 @@ mod tests {
             checks: vec![CheckCommand {
                 name: "pass_cmd".to_string(),
                 cmd: "echo ok".to_string(),
+                args: None,
             }],
             ..RiskPolicy::default()
         };

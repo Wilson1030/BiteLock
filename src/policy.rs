@@ -51,6 +51,8 @@ impl GateReport {
 pub struct CheckCommand {
     pub name: String,
     pub cmd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
 }
 
 /// Regex-based diff rule targeting added lines in matching file globs.
@@ -269,9 +271,16 @@ impl RiskPolicy {
         compile_globset(&self.test_paths)?;
 
         for check in &self.checks {
-            if check.name.trim().is_empty() || check.cmd.trim().is_empty() {
+            if check.name.trim().is_empty()
+                || check.cmd.trim().is_empty()
+                || check.cmd.contains('\0')
+                || check
+                    .args
+                    .as_ref()
+                    .is_some_and(|args| args.iter().any(|a| a.contains('\0')))
+            {
                 return Err(PolicyError::InvalidRule {
-                    message: "check commands must have non-empty 'name' and 'cmd'".to_string(),
+                    message: "check commands must have non-empty, NUL-free 'name', 'cmd', and 'args'".to_string(),
                 });
             }
         }
@@ -295,6 +304,42 @@ impl RiskPolicy {
             })?;
         }
 
+        Ok(())
+    }
+
+    /// Validates that `checks` satisfies v0.2 dispatch/merge requirements:
+    /// non-empty list, unique non-empty names, explicit literal `args`, and safe `cmd`.
+    pub fn validate_for_dispatch(&self) -> Result<(), PolicyError> {
+        self.validate()?;
+        if self.checks.is_empty() {
+            return Err(PolicyError::InvalidRule {
+                message: "dispatch requires at least one configured policy check".to_string(),
+            });
+        }
+        let mut names = std::collections::HashSet::with_capacity(self.checks.len());
+        for check in &self.checks {
+            if !names.insert(check.name.as_str()) {
+                return Err(PolicyError::InvalidRule {
+                    message: format!("duplicate policy check name '{}'", check.name),
+                });
+            }
+            if check.args.is_none() {
+                return Err(PolicyError::InvalidRule {
+                    message: format!(
+                        "policy check '{}' must specify explicit literal 'args' for dispatch",
+                        check.name
+                    ),
+                });
+            }
+            if !crate::routing::valid_command(&check.cmd) {
+                return Err(PolicyError::InvalidRule {
+                    message: format!(
+                        "policy check '{}' has invalid executable cmd '{}'",
+                        check.name, check.cmd
+                    ),
+                });
+            }
+        }
         Ok(())
     }
 }
@@ -413,5 +458,32 @@ mod tests {
 
         let listed = list_files_posix(dir.path());
         assert_eq!(listed, vec!["src/nested/mod.rs".to_string()]);
+    }
+
+    #[test]
+    fn validate_for_dispatch_requires_nonempty_unique_explicit_args_checks() {
+        let legacy = RiskPolicy::parse_and_validate(
+            r#"{"checks": [{"name": "t", "cmd": "cargo test"}]}"#,
+        )
+        .unwrap();
+        assert!(legacy.validate_for_dispatch().is_err());
+
+        let empty = RiskPolicy::default();
+        assert!(empty.validate_for_dispatch().is_err());
+
+        let dup = RiskPolicy::parse_and_validate(
+            r#"{"checks": [
+                {"name": "t", "cmd": "cargo", "args": ["test"]},
+                {"name": "t", "cmd": "cargo", "args": ["clippy"]}
+            ]}"#,
+        )
+        .unwrap();
+        assert!(dup.validate_for_dispatch().is_err());
+
+        let valid = RiskPolicy::parse_and_validate(
+            r#"{"checks": [{"name": "t", "cmd": "cargo", "args": ["test", "a b"]}]}"#,
+        )
+        .unwrap();
+        assert!(valid.validate_for_dispatch().is_ok());
     }
 }
