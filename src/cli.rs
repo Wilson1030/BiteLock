@@ -40,6 +40,19 @@ pub enum Commands {
     Scout(ScoutArgs),
     /// Dispatch opted-in tasks to isolated worktrees with bounded supervision
     Dispatch(DispatchArgs),
+    /// Verify and merge ready dispatched task worktrees into the checked-out base branch
+    Merge(MergeArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct MergeArgs {
+    /// Merge all ready tasks for the checked-out base ref
+    #[arg(long)]
+    pub all: bool,
+
+    /// Merge a specific ready task ID (e.g. T01)
+    #[arg(long)]
+    pub task: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -263,6 +276,24 @@ mod tests {
                 assert_eq!(args.map, vec!["T01=w1,T02=w2"]);
             }
             _ => panic!("expected Dispatch command"),
+        }
+
+        let merge_all = Cli::try_parse_from(["bitelock", "merge", "--all"]).unwrap();
+        match merge_all.command {
+            Commands::Merge(args) => {
+                assert!(args.all);
+                assert!(args.task.is_none());
+            }
+            _ => panic!("expected Merge command"),
+        }
+
+        let merge_task = Cli::try_parse_from(["bitelock", "merge", "--task", "T01"]).unwrap();
+        match merge_task.command {
+            Commands::Merge(args) => {
+                assert!(!args.all);
+                assert_eq!(args.task.as_deref(), Some("T01"));
+            }
+            _ => panic!("expected Merge command"),
         }
     }
 }
