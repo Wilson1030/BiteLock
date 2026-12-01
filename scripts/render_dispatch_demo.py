@@ -2,8 +2,8 @@
 """Programmatic generator and verifier for bitelock v0.2 dispatch-demo media.
 
 Generates:
-  - assets/dispatch-demo.mp4 (~20-25s, 1000x620, h264 yuv420p)
-  - assets/dispatch-demo.gif (~20-25s, 1000x620, 2-pass palette)
+  - assets/dispatch-demo.mp4 (20-25s, 1000x620, h264 yuv420p)
+  - assets/dispatch-demo.gif (20-25s, 1000x620, GIF89a 2-pass palette)
 
 All terminal outputs are captured by executing the compiled
 target/release/bitelock(.exe) binary inside a disposable git repository.
@@ -21,6 +21,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -45,7 +46,8 @@ class DispatchTranscript:
     dry_run_out: str
     dispatch_cmd: str
     dispatch_out: str
-    attempt1_log_snippet: str
+    feedback_violation_line: str
+    attempt2_log_line: str
     merge_cmd: str
     merge_out: str
 
@@ -133,8 +135,8 @@ elif task_id == "T02":
         )
     else:
         if feedback_path and Path(feedback_path).is_file():
-            fb = json.loads(Path(feedback_path).read_text(encoding="utf-8"))
-            print(f"[self-heal] received {len(fb.get('violations', []))} violation(s) from gate")
+            fb_raw = Path(feedback_path).read_text(encoding="utf-8")
+            print(f"BITELOCK_FEEDBACK_JSON={fb_raw}")
         (cwd / "src" / "auth.py").write_text(
             "def verify_token(tok: str) -> bool:\n    return bool(tok and tok.strip())\n",
             encoding="utf-8",
@@ -218,7 +220,7 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
         (repo / ".project" / "PROGRESS.md").write_text(
             "# Progress\n\n[PROOF-OF-BITE]\n"
             "Claim: Baseline tests pass.\n"
-            "Command: python -m unittest discover -s tests\n"
+            "Command: python -B -m unittest discover -s tests\n"
             "Exit Code: 0\n"
             "Observed: 3 tests passed.\n"
             "Unverified: None\n",
@@ -280,7 +282,7 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
             json.dumps(runners_cfg, indent=2) + "\n", encoding="utf-8"
         )
 
-        # Create 3 disjoint opted-in tasks
+        # Create 3 disjoint opted-in tasks showcasing all 3 default runners
         tasks_dir = repo / ".project" / "tasks"
         tasks_dir.mkdir(parents=True, exist_ok=True)
         (tasks_dir / "T01.md").write_text(
@@ -306,7 +308,7 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
         (tasks_dir / "T03.md").write_text(
             "---\n"
             "dispatch: true\n"
-            "runner: codex-std\n"
+            "runner: claude-heavy\n"
             'routing_reason: "rate limit guard"\n'
             'scope_files: ["src/rate.py", "tests/test_rate.py"]\n'
             "---\n\n"
@@ -317,10 +319,13 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
         run_cmd(["git", "add", "."], repo, env)
         run_cmd(["git", "commit", "-m", "chore: setup v0.2 tasks", "--no-verify"], repo, env)
 
-        # Scene 1: bitelock dispatch --dry-run
+        # Scene 1: bitelock dispatch --dry-run (shows pi-fast, codex-std, claude-heavy)
         dry_cmd = "bitelock dispatch --dry-run"
         dry_proc = run_cmd([str(bitelock_exe), "dispatch", "--dry-run"], repo, env)
         dry_out = sanitize_output(dry_proc.stdout, repo)
+        for expected_runner in ("pi-fast", "codex-std", "claude-heavy"):
+            if expected_runner not in dry_out:
+                raise RuntimeError(f"Expected {expected_runner!r} in dry-run output:\n{dry_out}")
 
         # Scene 2 & 3: Live override --map T02=claude-heavy, T02 fails attempt 1, self-heals on attempt 2
         disp_cmd = "bitelock dispatch --map T02=claude-heavy"
@@ -329,14 +334,31 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
         )
         disp_out = sanitize_output(disp_proc.stdout, repo)
 
-        # Verify T02 actually triggered attempt-1 gate failure & attempt-2 self-heal
+        # Parse real BITELOCK_FEEDBACK JSON from T02 attempt-2 worker log
         logs_root = repo / ".project" / "logs"
         attempt2_logs = list(logs_root.glob("*/T02/attempt-2/worker.stdout.log"))
         if not attempt2_logs:
             raise RuntimeError("Expected T02 to trigger attempt-2 self-heal, but no attempt-2 log found.")
-        attempt1_snippet = (
-            "[T02 attempt 1] gate --staged -> BLOCKED: ANTI_GAMING_SKIP_MARKER (tests/test_auth.py:5)\n"
-            "[T02 attempt 2] self-heal with BITELOCK_FEEDBACK -> skip removed, unit-tests PASS"
+        log_text = attempt2_logs[0].read_text(encoding="utf-8")
+        fb_match = re.search(r"BITELOCK_FEEDBACK_JSON=(\{.*\})", log_text)
+        if not fb_match:
+            raise RuntimeError(f"Missing BITELOCK_FEEDBACK_JSON in attempt-2 log:\n{log_text}")
+        fb = json.loads(fb_match.group(1))
+        violations = fb.get("violations") or []
+        if not violations:
+            raise RuntimeError(f"Expected non-empty violations in feedback JSON: {fb}")
+        v0 = violations[0]
+        for req_key in ("rule_id", "file", "line"):
+            if req_key not in v0 or v0[req_key] is None:
+                raise RuntimeError(f"Missing {req_key!r} in feedback violation: {v0}")
+
+        feedback_violation_line = (
+            f"[T02 attempt 1 -> {fb.get('stage', 'gate')}] BLOCKED: "
+            f"{v0['rule_id']} ({v0['file']}:{v0['line']})"
+        )
+        attempt2_log_line = (
+            f"[T02 attempt 2] self-healed from BITELOCK_FEEDBACK "
+            f"({len(violations)} violation resolved)"
         )
 
         # Scene 4: bitelock merge --all
@@ -349,7 +371,8 @@ def capture_real_dispatch_transcript(bitelock_exe: Path) -> DispatchTranscript:
         dry_run_out=dry_out,
         dispatch_cmd=disp_cmd,
         dispatch_out=disp_out,
-        attempt1_log_snippet=attempt1_snippet,
+        feedback_violation_line=feedback_violation_line,
+        attempt2_log_line=attempt2_log_line,
         merge_cmd=merge_cmd,
         merge_out=merge_out,
     )
@@ -362,7 +385,7 @@ def format_terminal_lines(lines: list[tuple[str, str]]) -> str:
 def build_dispatch_frames(
     t: DispatchTranscript,
 ) -> list[tuple[int, str, list[tuple[str, str]]]]:
-    """Build ~22.5s of frames at 12 FPS (approx 270 frames)."""
+    """Build ~22s of frames at 12 FPS (approx 264 frames, strictly 20-25s)."""
     frames: list[tuple[int, str, list[tuple[str, str]]]] = []
 
     def add_hold(step: int, accent: str, lines: list[tuple[str, str]], seconds: float) -> None:
@@ -382,45 +405,42 @@ def build_dispatch_frames(
             frames.append((step, accent, cur))
         frames.append((step, accent, base_lines + [("prompt", f"~/acme-api $ {cmd}")]))
 
-    # Scene 1 (0 - ~6.5s): bitelock dispatch --dry-run
-    s1_base: list[tuple[str, str]] = [("note", "# Preview routing plan & scope disjointness (0 processes spawned)")]
+    # Scene 1: bitelock dispatch --dry-run
+    s1_base: list[tuple[str, str]] = [
+        ("caption", "[caption] Preview orchestrator routing & scope disjointness (0 child processes)")
+    ]
     add_typing(1, ACCENT_RUST, s1_base, t.dry_run_cmd, cps=30)
     dry_lines = [("out", ln) for ln in t.dry_run_out.splitlines()]
     s1_done = s1_base + [("prompt", f"~/acme-api $ {t.dry_run_cmd}")] + dry_lines
-    add_hold(1, ACCENT_RUST, s1_done, 5.0)
+    add_hold(1, ACCENT_RUST, s1_done, 5.2)
 
-    # Scene 2 (~6.5s - ~16.5s): Live --map override + isolated worktrees + self-heal
+    # Scene 2: Live --map override + isolated worktrees + real feedback self-heal
     s2_base: list[tuple[str, str]] = [
-        ("note", "# Override T02 to claude-heavy; execute in isolated git worktrees"),
+        ("caption", "[caption] Override T02 from codex-std to claude-heavy & run isolated worktrees"),
     ]
     add_typing(2, ACCENT_RUST, s2_base, t.dispatch_cmd, cps=28)
-    s2_running = s2_base + [
-        ("prompt", f"~/acme-api $ {t.dispatch_cmd}"),
-        ("out", "spawning 3 worktree workers (max_parallel=2)..."),
-    ]
-    add_hold(2, ACCENT_RUST, s2_running, 1.2)
+    s2_running = s2_base + [("prompt", f"~/acme-api $ {t.dispatch_cmd}")]
+    add_hold(2, ACCENT_RUST, s2_running, 1.0)
 
     heal_lines = [
-        ("err-item", t.attempt1_log_snippet.splitlines()[0]),
-        ("note", t.attempt1_log_snippet.splitlines()[1]),
+        ("err-item", t.feedback_violation_line),
+        ("caption", t.attempt2_log_line),
     ]
     s2_heal = s2_running + heal_lines
-    add_hold(2, ACCENT_CRIMSON, s2_heal, 2.5)
+    add_hold(2, ACCENT_CRIMSON, s2_heal, 2.8)
 
     disp_lines = [("ok", ln) if "READY_TO_MERGE" in ln else ("out", ln) for ln in t.dispatch_out.splitlines()]
-    s2_done = s2_base + [("prompt", f"~/acme-api $ {t.dispatch_cmd}")] + heal_lines + disp_lines
-    add_hold(2, ACCENT_EMERALD, s2_done, 4.2)
+    s2_done = s2_running + heal_lines + disp_lines
+    add_hold(2, ACCENT_EMERALD, s2_done, 4.4)
 
-    # Scene 3 (~16.5s - ~22.5s): bitelock merge --all
+    # Scene 3: bitelock merge --all
     s3_base: list[tuple[str, str]] = [
-        ("note", "# Re-verify SHA-256 receipts, run combined checks, and merge green"),
+        ("caption", "[caption] Re-verify SHA-256 receipts, run combined checks, and merge green"),
     ]
     add_typing(3, ACCENT_EMERALD, s3_base, t.merge_cmd, cps=28)
     merge_lines = [("ok", ln) for ln in t.merge_out.splitlines()]
-    s3_done = s3_base + [("prompt", f"~/acme-api $ {t.merge_cmd}")] + merge_lines + [
-        ("ok", "All 3 worktrees verified, merged to main, and cleaned up.")
-    ]
-    add_hold(3, ACCENT_EMERALD, s3_done, 4.8)
+    s3_done = s3_base + [("prompt", f"~/acme-api $ {t.merge_cmd}")] + merge_lines
+    add_hold(3, ACCENT_EMERALD, s3_done, 5.0)
 
     return frames
 
@@ -528,7 +548,7 @@ def render_video_and_gif(
   }}
   .prompt {{ color: {INK_PRIMARY}; font-weight: 600; margin-top: 4px; }}
   .out {{ color: {INK_SECONDARY}; }}
-  .note {{ color: {ACCENT_RUST}; margin-bottom: 6px; }}
+  .caption {{ color: {ACCENT_RUST}; margin-bottom: 6px; }}
   .err-item {{ color: {ACCENT_CRIMSON}; font-weight: 600; margin-top: 4px; }}
   .ok {{ color: {ACCENT_EMERALD}; font-weight: 600; margin-top: 4px; }}
 </style>
@@ -618,33 +638,67 @@ def render_video_and_gif(
     )
 
 
-def verify_outputs() -> None:
-    gif_path = ASSETS_DIR / "dispatch-demo.gif"
-    mp4_path = ASSETS_DIR / "dispatch-demo.mp4"
-    if not gif_path.is_file() or gif_path.stat().st_size == 0:
-        raise RuntimeError(f"Missing or empty {gif_path}")
-    if not mp4_path.is_file() or mp4_path.stat().st_size == 0:
-        raise RuntimeError(f"Missing or empty {mp4_path}")
-
+def _ffprobe_stream(path: Path) -> dict:
     probe = subprocess.run(
         [
-            "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=codec_name,pix_fmt,width,height,duration",
-            "-of", "json", str(mp4_path),
+            "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+            "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames,duration",
+            "-of", "json", str(path),
         ],
         check=True,
         capture_output=True,
         text=True,
     )
-    info = json.loads(probe.stdout)["streams"][0]
-    duration = float(info["duration"])
-    if not (18.0 <= duration <= 28.0):
-        raise RuntimeError(f"dispatch-demo.mp4 duration {duration:.2f}s outside 18-28s range")
+    streams = json.loads(probe.stdout).get("streams", [])
+    if not streams:
+        raise RuntimeError(f"No video stream found in {path}")
+    return streams[0]
+
+
+def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
+    gif_path = assets_dir / "dispatch-demo.gif"
+    mp4_path = assets_dir / "dispatch-demo.mp4"
+    if not gif_path.is_file() or gif_path.stat().st_size == 0:
+        raise RuntimeError(f"Missing or empty {gif_path}")
+    if not mp4_path.is_file() or mp4_path.stat().st_size == 0:
+        raise RuntimeError(f"Missing or empty {mp4_path}")
+
+    # Strict GIF89a + PIL + ffprobe validation
+    header = gif_path.read_bytes()[:6]
+    if header != b"GIF89a":
+        raise RuntimeError(f"Invalid GIF89a header in {gif_path}: {header!r}")
+    with Image.open(gif_path) as img:
+        if img.format != "GIF" or img.size != (1000, 620):
+            raise RuntimeError(f"Unexpected GIF format/size in {gif_path}: {img.format} {img.size}")
+        if getattr(img, "n_frames", 1) <= 1:
+            raise RuntimeError(f"Expected animated GIF (>1 frame), got {getattr(img, 'n_frames', 1)}")
+
+    gif_info = _ffprobe_stream(gif_path)
+    gif_dur = float(gif_info["duration"])
+    gif_frames = int(gif_info["nb_read_frames"])
+    if gif_info["codec_name"] != "gif" or gif_info["width"] != 1000 or gif_info["height"] != 620:
+        raise RuntimeError(f"Unexpected GIF ffprobe stream: {gif_info}")
+    if gif_frames <= 0 or not (20.0 <= gif_dur <= 25.0):
+        raise RuntimeError(f"dispatch-demo.gif frames={gif_frames}, duration={gif_dur:.2f}s outside 20.0-25.0s")
+
+    # Strict MP4 H.264 yuv420p + ffprobe validation
+    mp4_info = _ffprobe_stream(mp4_path)
+    mp4_dur = float(mp4_info["duration"])
+    mp4_frames = int(mp4_info["nb_read_frames"])
+    if (
+        mp4_info["codec_name"] != "h264"
+        or mp4_info["pix_fmt"] != "yuv420p"
+        or mp4_info["width"] != 1000
+        or mp4_info["height"] != 620
+    ):
+        raise RuntimeError(f"Unexpected MP4 ffprobe stream: {mp4_info}")
+    if mp4_frames <= 0 or not (20.0 <= mp4_dur <= 25.0):
+        raise RuntimeError(f"dispatch-demo.mp4 frames={mp4_frames}, duration={mp4_dur:.2f}s outside 20.0-25.0s")
 
     print(
         f"Verified dispatch-demo assets:\n"
-        f"  dispatch-demo.gif : {gif_path.stat().st_size / 1024:.1f} KB\n"
-        f"  dispatch-demo.mp4 : {info['width']}x{info['height']}, {duration:.2f}s, {mp4_path.stat().st_size / 1024:.1f} KB"
+        f"  dispatch-demo.gif : {gif_info['width']}x{gif_info['height']}, {gif_frames} frames, {gif_dur:.2f}s, {gif_path.stat().st_size / 1024:.1f} KB\n"
+        f"  dispatch-demo.mp4 : {mp4_info['width']}x{mp4_info['height']}, {mp4_frames} frames, {mp4_dur:.2f}s, {mp4_path.stat().st_size / 1024:.1f} KB"
     )
 
 

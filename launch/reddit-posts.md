@@ -44,7 +44,7 @@ Would love feedback on the `git worktree` locking/recovery design (`src/merge.rs
 
 ## 3. `r/programming`
 
-**Title:** Replacing prompt hope with deterministic Rust pre-commit gates for AI coding agents
+**Title:** Replacing advisory prompt rules with deterministic Rust pre-commit gates for AI coding agents
 
 **Body:**
 Most agent guardrails live in Markdown prompts (`CLAUDE.md`, `AGENTS.md`). The problem is that prompts are probabilistic: when a test fails, an agent can still add a skip decorator, delete an assertion, or edit a config file and report success.

@@ -68,4 +68,4 @@ Just a single MIT-licensed Rust binary (`5.04 ms` cold-start) that keeps coding 
 Install in 1 line:
 `npx bitelock init` or `brew install bitelock/tap/bitelock`
 
-Repo + full benchmark suite: [link]
+Repo + full benchmark suite (pre-release local bundle): https://github.com/bitelock/bitelock

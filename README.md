@@ -2,7 +2,7 @@
 
 **Zero-trust Rust verification gates for coding agents. No Proof-of-Bite, no `git commit`.**
 
-[![CI](https://img.shields.io/badge/CI-Linux%20%7C%20macOS%20%7C%20Windows-2EA043?style=flat-square)](.github/workflows/ci.yml)
+![CI](https://img.shields.io/badge/CI-Linux%20%7C%20macOS%20%7C%20Windows-2EA043?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ECEFF4?style=flat-square)](LICENSE)
 [![Binary Size](https://img.shields.io/badge/Binary-4.13%20MiB%20Rust-D96B27?style=flat-square)](#architecture--zero-network-trust-proof)
 [![Zero Network](https://img.shields.io/badge/Network%20Crates-0%20(Offline)-2EA043?style=flat-square)](#architecture--zero-network-trust-proof)
@@ -37,7 +37,7 @@ Or build from source offline with Cargo (`cargo build --release --locked --offli
 
 ## Why `bitelock`? (The Cheating Problem)
 
-Prompts and `CLAUDE.md` / `AGENTS.md` rules are probabilistic. Under deadline or failing-test pressure, coding agents routinely take shortcuts. `bitelock` replaces prompt hope with deterministic Rust diff, receipt, and artifact gates:
+Prompts and `CLAUDE.md` / `AGENTS.md` rules are probabilistic. Under deadline or failing-test pressure, coding agents routinely take shortcuts. `bitelock` replaces advisory prompt rules with deterministic Rust diff, receipt, and artifact gates:
 
 | Agent Shortcut | Pure Prompts / Skills | `bitelock` Deterministic Gate |
 | :--- | :--- | :--- |
@@ -135,7 +135,7 @@ bitelock doctor --fix
 | **Stripped Release Binary (`bitelock.exe`)** | **4.13 MiB** (`4,328,960` B) | Built with `lto = "fat"`, `opt-level = "z"`, `panic = "abort"` (`< 5 MiB` bar) |
 | **Binary Cold-Start Median (`bitelock --version`)** | **5.04 ms** | 10-run median (v0.1 baseline was `4.386 ms`) |
 | **Windows Single `git diff` Spawn Median** | **27.843 ms** | OS MSYS2 `git.exe` process-creation floor on Windows |
-| **Windows `bitelock gate --staged` Wall Median** | **38.416 ms** | End-to-end 10-run median; exceeds 20 ms strict-wall bar on Windows due to MSYS2 `git.exe` spawn floor |
+| **Windows `bitelock gate --staged` Wall Median** | **38.416 ms** | End-to-end 10-run median on this host; exceeds 20 ms strict-wall bar on Windows because MSYS2 `git.exe` spawn alone takes `27.843 ms` |
 
 ---
 

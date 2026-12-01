@@ -9,7 +9,7 @@ Hi HN,
 I built `bitelock`, a single-binary, zero-network Rust CLI (`4.13 MiB`, MIT) that enforces deterministic verification gates in `.git/hooks/pre-commit` before coding agents can commit.
 
 **Why prompts aren't enough:**
-When tests fail or deadlines are tight in a prompt, coding agents often take shortcuts: adding `@pytest.mark.skip` / `#[ignore]` / `it.skip(`, deleting assertions, moving test files out of `tests/`, editing protected config files, or claiming "all tests pass" without running them. Adding more rules to `CLAUDE.md` or `AGENTS.md` only bloats context and degrades probabilistically.
+When tests fail or deadlines are tight in a prompt, coding agents often take shortcuts: adding `@pytest.mark.skip` / `#[ignore]` / `it.skip(`, deleting assertions, moving test files out of `tests/`, editing protected config files, or claiming "all tests pass" without running them. Adding more rules to `CLAUDE.md` or `AGENTS.md` bloats context and remains non-binding.
 
 **What `bitelock` actually checks (no LLM in the loop):**
 1. **Immutable policy protection:** `.project/RISK_POLICY.json` and `.bitelock/**` cannot be modified or weakened unless a human explicitly sets `BITELOCK_ALLOW_POLICY_EDIT=1`.
