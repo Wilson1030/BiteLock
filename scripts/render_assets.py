@@ -265,7 +265,7 @@ def write_architecture_svg(out_path: Path) -> None:
         (
             "04",
             "Zero-Network Rust Hard Gate",
-            "bitelock gate / check / eval / promote  ·  < 20ms pre-commit enforcement",
+            "bitelock gate / check / eval / promote  ·  4.4ms binary cold-start",
             True,
             False,
         ),
@@ -354,7 +354,7 @@ def write_trust_pyramid_svg(out_path: Path) -> None:
         ("01", "1st mistake logged", "Recorded once in .project/DECISIONS.md"),
         ("02", "2nd occurrence triggers promote", "Run bitelock promote on recurring issue"),
         ("03", "Demoted to RISK_POLICY.json", "Compiled into deterministic diff/path rule"),
-        ("04", "Enforced by Rust gate", "Executes in < 20ms with zero LLM tokens"),
+        ("04", "Enforced by Rust gate", "4.4ms Rust binary · zero LLM tokens"),
         ("05", "Blocked before git commit", "Hard exit 1 with actionable fix_hint"),
     ]
 
@@ -466,7 +466,7 @@ def write_trust_pyramid_svg(out_path: Path) -> None:
         badge_color=ACCENT_EMERALD,
         heading="Two-Strike Rule Demotion",
         steps=det_steps,
-        footer="Deterministic  ·  < 20ms gate  ·  Zero token cost",
+        footer="Deterministic  ·  Zero network  ·  Zero token cost",
         loop_back=False,
     )
 
