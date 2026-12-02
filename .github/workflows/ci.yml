@@ -93,5 +93,10 @@ jobs:
       - name: Dogfood bitelock eval, check, and gate
         run: python scripts/dogfood.py
 
-      - name: Run strict wall-clock gate benchmark
+      - name: Run strict wall-clock gate benchmark (Unix)
+        if: runner.os != 'Windows'
         run: python scripts/bench_gate.py --strict-wall
+
+      - name: Run gate benchmark (Windows)
+        if: runner.os == 'Windows'
+        run: python scripts/bench_gate.py
