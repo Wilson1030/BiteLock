@@ -1,9 +1,10 @@
 # BiteLock
 
-BiteLock runs checks on staged changes before you commit. It can also run local coding agents in separate Git worktrees and verify their changes before merging.
+Coding agents edit tests as readily as they edit code: they drop assertions, add `skip` or `xfail` markers, rewrite the policy file, and report a green run they never executed. BiteLock is a local Rust pre-commit and worktree verification gate: it runs your deterministic checks on the staged diff, mints a receipt bound to `HEAD` and that diff's SHA-256, and blocks the commit when either does not match. It runs on your machine with no network or model calls.
 
 [![CI](https://github.com/Wilson1030/bitelock/actions/workflows/ci.yml/badge.svg)](https://github.com/Wilson1030/bitelock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Wilson1030/bitelock?style=flat-square)](https://github.com/Wilson1030/bitelock/releases/latest)
+[![npm](https://img.shields.io/npm/v/bitelock?style=flat-square)](https://www.npmjs.com/package/bitelock)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
 ![BiteLock blocking a staged change at commit time](assets/demo.gif)
@@ -30,7 +31,7 @@ Build from a checkout with the dependencies already cached.
 cargo build --release --locked --offline
 ```
 
-The binary is in `target/release/`. Once the wrapper is published on npm, run `npx bitelock init`. To use it locally on macOS or Linux, run `BITELOCK_BINARY_PATH=./target/release/bitelock node npm/bin/bitelock.js init`. On Windows, set `$env:BITELOCK_BINARY_PATH = 'target/release/bitelock.exe'` before running `node npm/bin/bitelock.js init`.
+The binary is in `target/release/`. The npm wrapper is published as `bitelock` on npmjs, so with Node >= 18 you can run `npx bitelock init` instead. To use it locally on macOS or Linux, run `BITELOCK_BINARY_PATH=./target/release/bitelock node npm/bin/bitelock.js init`. On Windows, set `$env:BITELOCK_BINARY_PATH = 'target/release/bitelock.exe'` before running `node npm/bin/bitelock.js init`.
 
 <details>
 <summary>Download and verify an archive manually</summary>
@@ -61,7 +62,35 @@ bitelock eval
 
 `init` creates `.project/RISK_POLICY.json` and installs a pre-commit hook. Before running `check`, put your test or lint commands in the policy's `checks` array and stage the changes to verify. `check` runs the configured commands and writes `.project/.verified_receipt.json`. Run it again if you change the staged diff or `HEAD`.
 
+```json
+{
+  "checks": [
+    { "name": "tests", "cmd": "cargo", "args": ["test"] },
+    { "name": "lint", "cmd": "cargo", "args": ["clippy", "--", "-D", "warnings"] }
+  ]
+}
+```
+
+Each entry has a `name`, the `cmd` to run, and an optional `args` array. Without `args`, `cmd` is passed to the system shell.
+
 `gate --staged` is the check the hook runs on `git commit`. Before running `bitelock eval`, fill in `.project/SPEC.md` and complete the `[PROOF-OF-BITE]` block in `.project/PROGRESS.md`. The block needs a claim, the command, its exit code, the observed result, and anything still unverified.
+
+## Commands
+
+Every command takes `--help`; `check`, `gate`, `eval`, and `doctor` also take `--format json`.
+
+| Command | What it does |
+| --- | --- |
+| `bitelock init` | Write `.project/RISK_POLICY.json`, `.bitelock/`, and the pre-commit hook; `--agents` adds adapter instructions. |
+| `bitelock check --staged` | Run the configured `checks` and mint `.project/.verified_receipt.json` for the staged diff. |
+| `bitelock gate --staged` | Run the diff, policy, and receipt gates; this is what the commit hook calls. |
+| `bitelock eval` | Check `.project/SPEC.md` hygiene and the `[PROOF-OF-BITE]` block. |
+| `bitelock promote` | Turn a recurring mistake into a `custom_diff_rules` entry in the policy. |
+| `bitelock codemap` | Index symbols in Rust, Python, JS/TS, and Go into `.project/CODEMAP.md`. |
+| `bitelock scout <path>` | Run a read-only runner over committed files and update `.project/BRIEF.md`. |
+| `bitelock dispatch` | Send opted-in tasks to isolated worktrees, with `--map` and `--dry-run`. |
+| `bitelock merge --all` | Recheck ready worktrees together, then fast-forward the checked-out base branch. |
+| `bitelock doctor --fix` | Inspect and repair the installation, hooks, and interrupted merges. |
 
 ## What it checks
 
