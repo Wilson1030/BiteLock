@@ -13,25 +13,47 @@
 
 ## Install
 
-```bash
-# macOS / Linux (Homebrew)
-brew install bitelock/tap/bitelock
+### Pre-built Release Archives (live upon public Gate C release)
 
-# macOS / Linux (shell, cargo-dist release installer; live upon public Gate C release)
-curl -fsSL https://github.com/bitelock/bitelock/releases/latest/download/bitelock-installer.sh | sh
+[`.github/workflows/release.yml`](.github/workflows/release.yml) publishes target archives (`bitelock-v0.2.0-<target>.tar.gz` and `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`), per-archive `.sha256` files, and `SHA256SUMS.txt`:
+
+- **Linux (`x86_64` / `aarch64`):** `bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`, `bitelock-v0.2.0-aarch64-unknown-linux-gnu.tar.gz`
+- **macOS (`x86_64` / `aarch64`):** `bitelock-v0.2.0-x86_64-apple-darwin.tar.gz`, `bitelock-v0.2.0-aarch64-apple-darwin.tar.gz`
+- **Windows (`x86_64`):** `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`
+
+```bash
+# Linux / macOS (example for x86_64 Linux; verify with SHA256SUMS.txt)
+curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt
+sha256sum -c --ignore-missing SHA256SUMS.txt
+tar -xzf bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
 ```powershell
-# Windows (PowerShell, cargo-dist release installer; live upon public Gate C release)
-irm https://github.com/bitelock/bitelock/releases/latest/download/bitelock-installer.ps1 | iex
+# Windows (x86_64; verify against SHA256SUMS.txt)
+Invoke-WebRequest -Uri https://github.com/bitelock/bitelock/releases/download/v0.2.0/bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -OutFile bitelock-v0.2.0-x86_64-pc-windows-msvc.zip
+Invoke-WebRequest -Uri https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt -OutFile SHA256SUMS.txt
+Get-FileHash bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Expand-Archive bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -DestinationPath .
 ```
+
+### Cross-Platform `npx` Wrapper (live upon public Gate C release)
 
 ```bash
-# Cross-platform (Node / npx; live upon public Gate C release)
+# Node >= 18 wrapper in npm/
 npx bitelock init
+
+# Offline local testing against a locally built binary
+BITELOCK_BINARY_PATH=./target/release/bitelock npx --prefix npm bitelock --version
 ```
 
-> **Pre-release note:** Release installer assets (`bitelock-installer.sh`, `bitelock-installer.ps1`), Homebrew tap, and `npx bitelock` become live upon public Gate C release. For local source builds now, use `cargo build --release --locked --offline`.
+### Local Build from Source
+
+```bash
+cargo build --release --locked --offline
+```
+
+> **Pre-release note:** GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz`, `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`, `*.sha256`, `SHA256SUMS.txt`) and `npx bitelock` become live upon public Gate C release. For local source builds now, use `cargo build --release --locked --offline`.
 
 ---
 
