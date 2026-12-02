@@ -72,17 +72,16 @@ pub fn run_init(args: &InitArgs) -> u8 {
 fn paths_refer_to_same_dir(a: &Path, b: &Path) -> bool {
     let ca = fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
     let cb = fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
-    if ca == cb {
-        return true;
-    }
     #[cfg(windows)]
     {
-        ca.to_string_lossy()
-            .eq_ignore_ascii_case(&cb.to_string_lossy())
+        ca == cb // CHANGED
+            || ca
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&cb.to_string_lossy())
     }
     #[cfg(not(windows))]
     {
-        false
+        ca == cb // CHANGED
     }
 }
 
