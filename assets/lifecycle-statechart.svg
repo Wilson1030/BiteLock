@@ -93,25 +93,27 @@
   <text x="44" y="905" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Publish exact integration_oid under RepoLock</text>
   <text x="44" y="925" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Verify published ref and tree</text>
   <path d="M240 941 V963" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
-  <text x="253" y="956" class="sans" font-size="13" font-weight="400" fill="#78BC8A">cleanup succeeds</text>
+  <text x="253" y="956" class="sans" font-size="13" font-weight="400" fill="#78BC8A">task and scratch cleaned</text>
   <path d="M452 884 H634 V963" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
   <text x="646" y="947" class="sans" font-size="13" font-weight="400" fill="#E69361">cleanup fails</text>
   <rect x="28" y="963" width="424" height="68" rx="6" fill="#16191F" stroke="#363E4B"/>
   <rect x="29" y="975" width="3" height="20" fill="#78BC8A"/>
   <text x="44" y="990" class="mono" font-size="16" font-weight="700" fill="#78BC8A">MERGED</text>
-  <text x="44" y="1014" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Owned worktrees and refs removed</text>
+  <text x="44" y="1014" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Owned task worktree and ref cleaned</text>
   <rect x="497" y="963" width="275" height="68" rx="6" fill="#16191F" stroke="#363E4B"/>
   <rect x="498" y="975" width="3" height="20" fill="#E69361"/>
   <text x="513" y="990" class="mono" font-size="16" font-weight="700" fill="#E69361">CLEANUP_PENDING</text>
   <text x="513" y="1014" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Integration already published</text>
-  <path d="M634 1031 V1061" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
-  <rect x="368" y="1061" width="404" height="110" rx="6" fill="#16191F" stroke="#363E4B"/>
-  <rect x="369" y="1073" width="3" height="20" fill="#AAB5C3"/>
-  <text x="384" y="1088" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">bitelock doctor --fix</text>
-  <text x="384" y="1112" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Verify published OID and clean owned inactive residue</text>
-  <text x="384" y="1132" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Record MERGED when cleanup succeeds</text>
-  <text x="384" y="1152" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Safe to rerun; no re-merge or unrelated cleanup</text>
+  <path d="M634 1031 V1051" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <rect x="368" y="1051" width="404" height="129" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="369" y="1063" width="3" height="20" fill="#AAB5C3"/>
+  <text x="384" y="1078" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">bitelock doctor --fix</text>
+  <text x="384" y="1102" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Verify published OID; clean owned task worktree/ref</text>
+  <text x="384" y="1122" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Record MERGED; scratch cleanup is best-effort</text>
+  <text x="384" y="1142" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Scratch residue: doctor.merge.scratch_leftover</text>
+  <text x="384" y="1162" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Safe to rerun without re-merging</text>
   <path d="M368 1116 H240 V1031" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
+  <text x="249" y="1105" class="sans" font-size="12" font-weight="400" fill="#78BC8A">task cleanup verified</text>
   <rect x="497" y="678" width="275" height="145" rx="6" fill="#16191F" stroke="#363E4B"/>
   <rect x="498" y="690" width="3" height="20" fill="#AAB5C3"/>
   <text x="513" y="705" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">Interrupted publication</text>
