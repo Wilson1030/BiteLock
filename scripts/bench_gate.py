@@ -79,6 +79,12 @@ def main() -> int:
         action="store_true",
         help="Require wall_median_ms < 20.0 even on Windows.",
     )
+    # CHANGED: Allow a gate overhead limit with the cold-start budget.
+    parser.add_argument(
+        "--max-overhead-ms",
+        type=float,
+        help="Require median gate overhead above standalone Git to be below this limit.",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -122,8 +128,17 @@ def main() -> int:
 
     wall_pass = wall_median_ms < MAX_MEDIAN_MS
     cold_start_pass = bitelock_cold_start_median_ms < MAX_MEDIAN_MS
+    # CHANGED: Subtract the standalone Git median before applying the overhead limit.
+    gate_overhead_median_ms = round(max(0.0, wall_median_ms - git_single_spawn_median_ms), 3)
+    overhead_pass = (
+        args.max_overhead_ms is None or gate_overhead_median_ms < args.max_overhead_ms
+    )
 
-    if os.name == "nt" and not args.strict_wall:
+    if args.max_overhead_ms is not None:  # CHANGED
+        overall_pass = (
+            size_pass and cold_start_pass and overhead_pass and (not args.strict_wall or wall_pass)
+        )
+    elif os.name == "nt" and not args.strict_wall:  # CHANGED
         overall_pass = size_pass and cold_start_pass
     else:
         overall_pass = size_pass and wall_pass
@@ -134,10 +149,12 @@ def main() -> int:
         "runs_ms": runs_ms,
         "wall_median_ms": wall_median_ms,
         "git_single_spawn_median_ms": git_single_spawn_median_ms,
+        "gate_overhead_median_ms": gate_overhead_median_ms,  # CHANGED
         "bitelock_cold_start_median_ms": bitelock_cold_start_median_ms,
         "size_pass": size_pass,
         "wall_pass": wall_pass,
         "cold_start_pass": cold_start_pass,
+        "overhead_pass": overhead_pass,  # CHANGED
         "overall_pass": overall_pass,
     }
     if os.name == "nt":
