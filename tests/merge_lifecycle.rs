@@ -942,3 +942,49 @@ fn merge_retry_on_cleanup_pending_and_doctor_refusals() {
         assert!(wt.exists(), "active worktree with index.lock must not be removed");
     }
 }
+
+#[test] // CHANGED
+fn doctor_checks_dirty_residue_with_stale_gitfile() {
+    let tmp = init_base_repo(json!(["check-ok"]));
+    let d = tmp.path();
+    fs::write(
+        d.join(".project/tasks/T01.md"),
+        "---\ndispatch: true\nscope_files: [\"src/a.rs\"]\n---\n# T01\n",
+    )
+    .unwrap();
+    commit_all(d, "add T01");
+    assert_eq!(run_bitelock(d, &["dispatch"]).0, 0);
+
+    let wt = d.join(".bitelock/worktrees/T01");
+    let gitfile = wt.join(".git");
+    let gitfile_bytes = fs::read(&gitfile).unwrap();
+    let b_path = wt.join("src/b.rs");
+    let clean_b = fs::read(&b_path).unwrap();
+    let admin = PathBuf::from(git(&wt, &["rev-parse", "--absolute-git-dir"]).trim());
+    let lock_guard = inject_worktree_cleanup_block(&wt);
+    let (code, out, err) = run_bitelock(d, &["merge", "--task", "T01"]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    drop(lock_guard);
+    let record = find_task_record_path(d, "T01");
+    assert_eq!(read_json(&record)["state"], "CLEANUP_PENDING");
+
+    // Reproduce the residue where Git removed registration but left the gitfile.
+    if admin.exists() {
+        fs::remove_dir_all(admin).unwrap();
+    }
+    fs::write(&gitfile, gitfile_bytes).unwrap();
+    let dirty_b = b"dirty outside owned scope\n";
+    fs::write(&b_path, dirty_b).unwrap();
+
+    let (code, out, err) = run_bitelock(d, &["doctor", "--fix", "--format", "json"]);
+    assert_eq!(fs::read(&b_path).ok().as_deref(), Some(dirty_b.as_slice()));
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(out.contains("dirty change outside owned paths"), "{out}");
+    assert_eq!(read_json(&record)["state"], "CLEANUP_PENDING");
+
+    fs::write(&b_path, clean_b).unwrap();
+    let (code, out, err) = run_bitelock(d, &["doctor", "--fix", "--format", "json"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(!wt.exists());
+    assert_eq!(read_json(&record)["state"], "MERGED");
+}

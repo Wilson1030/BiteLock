@@ -1716,17 +1716,18 @@ pub(crate) fn verify_worktree_owned_inactive_and_clean(
             }
         }
     } else {
-        // Admin entry already pruned/removed; verify `.git` is a regular gitfile pointing into common_dir/worktrees,
-        // or if CLEANUP_PENDING partial removal already deleted `.git`, verify every remaining file is owned.
-        if fs::symlink_metadata(wt_canon.join(".git")).is_ok() || !allow_partial_cleanup {
-            verify_unregistered_worktree_ownership(common_dir, wt_canon)?;
-        } else if let Some(cand_oid) = expected_cand_oid {
-            verify_partial_cleanup_residue(git_exe, repo, wt_canon, cand_oid, allowed_scope_files)?;
+        // CHANGED: A leftover gitfile proves ownership but says nothing about dirty files.
+        if let Some(cand_oid) = expected_cand_oid.filter(|_| allow_partial_cleanup) {
+            verify_partial_cleanup_residue(
+                git_exe,
+                repo,
+                common_dir,
+                wt_canon,
+                cand_oid,
+                allowed_scope_files,
+            )?;
         } else {
-            return Err(format!(
-                "unregistered directory {} lacks .git ownership file; refusing removal",
-                wt_canon.display()
-            ));
+            verify_unregistered_worktree_ownership(common_dir, wt_canon)?;
         }
     }
 
@@ -1736,6 +1737,7 @@ pub(crate) fn verify_worktree_owned_inactive_and_clean(
 fn verify_partial_cleanup_residue(
     git_exe: &Path,
     repo: &Path,
+    common_dir: &Path, // CHANGED
     wt_dir: &Path,
     cand_oid: &str,
     allowed_scope_files: &[String],
@@ -1763,8 +1765,9 @@ fn verify_partial_cleanup_residue(
                 .strip_prefix(wt_dir)
                 .map_err(|_| "path strip error".to_string())?;
             let rel_posix = normalize_posix_path(&rel.to_string_lossy());
-            if rel_posix == ".git" || rel_posix.starts_with(".git/") {
-                return Err(format!("unexpected .git entry inside {}", wt_dir.display()));
+            if rel_posix == ".git" {
+                verify_unregistered_worktree_ownership(common_dir, wt_dir)?; // CHANGED
+                continue;
             }
             if meta.is_dir() {
                 stack.push(p);
@@ -1884,10 +1887,9 @@ fn remove_verified_worktree_path(
             ));
         }
     } else {
-        if fs::symlink_metadata(wt_path.join(".git")).is_ok() {
-            verify_unregistered_worktree_ownership(common_dir, wt_path)?;
-        } else if let Some((cand_oid, scope_files)) = partial_cleanup_ctx {
-            verify_partial_cleanup_residue(git_exe, repo, wt_path, cand_oid, scope_files)?;
+        // CHANGED: Recheck residue before removing an unregistered worktree.
+        if let Some((cand_oid, scope_files)) = partial_cleanup_ctx {
+            verify_partial_cleanup_residue(git_exe, repo, common_dir, wt_path, cand_oid, scope_files)?;
         } else {
             verify_unregistered_worktree_ownership(common_dir, wt_path)?;
         }
