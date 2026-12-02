@@ -26,7 +26,8 @@
 ARCHIVE="bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
 curl -fsSLO "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$ARCHIVE" &&
   curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt &&
-  grep -F "  $ARCHIVE" SHA256SUMS.txt | sha256sum -c - &&
+  ROW=$(awk -v f="$ARCHIVE" 'NF==2 && $2==f { print; n++ } END { exit (n != 1) }' SHA256SUMS.txt) &&
+  printf '%s\n' "$ROW" | sha256sum -c - &&
   tar -xzf "$ARCHIVE"
 ```
 
