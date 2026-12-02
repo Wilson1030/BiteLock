@@ -164,6 +164,13 @@ bitelock doctor --fix
 
 ![bitelock v0.2 dispatch demo](assets/dispatch-demo.gif)
 
+<details>
+<summary><strong>v0.2 Dispatch, Merge &amp; Crash-Recovery Statechart</strong></summary>
+
+![bitelock v0.2 lifecycle statechart](assets/lifecycle-statechart.svg)
+
+</details>
+
 ---
 
 ## Architecture & Zero-Network Trust Proof
