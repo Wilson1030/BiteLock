@@ -13,7 +13,7 @@
 
 ## Install
 
-### Pre-built Release Archives (live upon public Gate C release)
+### Pre-built Release Archives
 
 [`.github/workflows/release.yml`](.github/workflows/release.yml) publishes target archives (`bitelock-v0.2.0-<target>.tar.gz` and `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`), per-archive `.sha256` files, and `SHA256SUMS.txt`:
 
@@ -24,8 +24,8 @@
 ```bash
 # Linux / macOS (example for x86_64 Linux; verify with SHA256SUMS.txt)
 ARCHIVE="bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
-curl -fsSLO "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$ARCHIVE" &&
-  curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt &&
+curl -fsSLO "https://github.com/Wilson1030/bitelock/releases/download/v0.2.0/$ARCHIVE" &&
+  curl -fsSLO https://github.com/Wilson1030/bitelock/releases/download/v0.2.0/SHA256SUMS.txt &&
   ROW=$(awk -v f="$ARCHIVE" 'NF==2 && $2==f { print; n++ } END { exit (n != 1) }' SHA256SUMS.txt) &&
   (if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$ROW" | sha256sum -c -; else printf '%s\n' "$ROW" | shasum -a 256 -c -; fi) &&
   tar -xzf "$ARCHIVE"
@@ -35,8 +35,8 @@ curl -fsSLO "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$ARCH
 # Windows (x86_64; verify against SHA256SUMS.txt)
 $ErrorActionPreference = 'Stop'
 $archive = 'bitelock-v0.2.0-x86_64-pc-windows-msvc.zip'
-Invoke-WebRequest -Uri "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$archive" -OutFile $archive
-Invoke-WebRequest -Uri 'https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt' -OutFile 'SHA256SUMS.txt'
+Invoke-WebRequest -Uri "https://github.com/Wilson1030/bitelock/releases/download/v0.2.0/$archive" -OutFile $archive
+Invoke-WebRequest -Uri 'https://github.com/Wilson1030/bitelock/releases/download/v0.2.0/SHA256SUMS.txt' -OutFile 'SHA256SUMS.txt'
 $entries = @(Get-Content 'SHA256SUMS.txt' | Where-Object { $_ -match "^([0-9a-fA-F]{64})  $([regex]::Escape($archive))$" })
 if ($entries.Count -ne 1) { throw "Expected 1 checksum entry for $archive, found $($entries.Count)" }
 $expected = ($entries[0] -split '  ', 2)[0].ToLowerInvariant()
@@ -54,15 +54,15 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $archive).Path, (Join-Path $PWD 'bitelock-release'))
 ```
 
-### Cross-Platform `npx` Wrapper (live upon public Gate C release)
+### Cross-Platform `npx` Wrapper
 
-> **Version qualification:** `Cargo.toml` and `npm/package.json` are currently at pre-release `0.1.0`, so the `npm` wrapper selects `v0.1.0` release archives until both manifests are bumped to `0.2.0` together at Gate C release tagging.
+`npx bitelock` requires publishing the `npm/` package to npmjs.com. To use the wrapper from a checkout immediately, build the release binary from source and set `BITELOCK_BINARY_PATH` as shown below.
 
 ```bash
-# Node >= 18 wrapper in npm/ (after Gate C bumps Cargo.toml & npm/package.json to 0.2.0)
+# Node >= 18, after npm publication
 npx bitelock init
 
-# Offline local pre-release verification against a locally built binary
+# Offline wrapper invocation against a locally built binary
 # Linux / macOS:
 BITELOCK_BINARY_PATH=target/release/bitelock node npm/bin/bitelock.js --version
 # Windows (PowerShell):
@@ -74,8 +74,6 @@ BITELOCK_BINARY_PATH=target/release/bitelock node npm/bin/bitelock.js --version
 ```bash
 cargo build --release --locked --offline
 ```
-
-> **Pre-release note:** GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz`, `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`, `*.sha256`, `SHA256SUMS.txt`) and `npx bitelock` (`0.2.0`) become live upon public Gate C release when `Cargo.toml` and `npm/package.json` are bumped from `0.1.0` to `0.2.0`. For local source builds and pre-release verification now, use `cargo build --release --locked --offline` and `BITELOCK_BINARY_PATH=target/release/bitelock` (or `target/release/bitelock.exe` on Windows).
 
 ---
 
