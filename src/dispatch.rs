@@ -234,7 +234,10 @@ fn open_exclusive_lock(path: &Path) -> Result<File, String> {
     let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     if rc == -1 {
         let err = io::Error::last_os_error();
-        if matches!(err.raw_os_error(), Some(libc::EWOULDBLOCK | libc::EAGAIN)) {
+        if err
+            .raw_os_error()
+            .is_some_and(|code| code == libc::EWOULDBLOCK || code == libc::EAGAIN) // CHANGED
+        {
             return Err("another bitelock operation holds the repository lock".to_string());
         }
         return Err(format!("failed to acquire lock {}: {err}", path.display()));

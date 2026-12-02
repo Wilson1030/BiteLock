@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant}; // CHANGED
 
 fn heartbeat(path: &Path) {
     let mut f = OpenOptions::new().create(true).append(true).open(path).unwrap();
@@ -24,6 +24,98 @@ fn heartbeat(path: &Path) {
         let _ = f.flush();
         thread::sleep(Duration::from_millis(15));
     }
+}
+
+// CHANGED: Each registration updates the high-water mark before releasing the lock.
+struct ConcurrencyState {
+    active: usize,
+    max_active: usize,
+    completed: usize,
+}
+
+struct ConcurrencyLock<'a>(&'a Path);
+
+impl Drop for ConcurrencyLock<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(self.0);
+    }
+}
+
+fn concurrency_state(
+    dir: &Path,
+    update: impl FnOnce(&mut ConcurrencyState) -> bool,
+) -> ConcurrencyState {
+    let lock_path = dir.join("state.lock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let _lock = loop {
+        match fs::create_dir(&lock_path) {
+            Ok(()) => break ConcurrencyLock(&lock_path),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                assert!(Instant::now() < deadline, "timed out acquiring concurrency state lock");
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => panic!("failed to acquire concurrency state lock: {err}"),
+        }
+    };
+    let state_path = dir.join("state.json");
+    let text = fs::read_to_string(&state_path).unwrap();
+    // The standalone mock only reads the fixed format written by this fixture.
+    let mut fields = text.trim_matches(['{', '}']).split(", ");
+    let mut read_count = |key| {
+        let (name, value) = fields.next().unwrap().split_once(": ").unwrap();
+        assert_eq!(name, key);
+        value.parse::<usize>().unwrap()
+    };
+    let mut state = ConcurrencyState {
+        active: read_count("\"active\""),
+        max_active: read_count("\"max_active\""),
+        completed: read_count("\"completed\""),
+    };
+    if update(&mut state) {
+        let next = dir.join("state.next");
+        fs::write(
+            &next,
+            format!(
+                "{{\"active\": {}, \"max_active\": {}, \"completed\": {}}}",
+                state.active, state.max_active, state.completed,
+            ),
+        )
+        .unwrap();
+        fs::rename(next, state_path).unwrap();
+    }
+    state
+}
+
+fn concurrent_worker(dir: &Path) -> io::Result<()> {
+    let tid = env::var("BITELOCK_TASK_ID").unwrap();
+    let mut state = concurrency_state(dir, |state| {
+        state.active += 1;
+        state.max_active = state.max_active.max(state.active);
+        true
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while state.max_active < 2 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+        state = concurrency_state(dir, |_| false);
+    }
+    let result = if state.max_active >= 2 {
+        thread::sleep(Duration::from_millis(350));
+        let file = match tid.as_str() {
+            "T01" => "src/t01.rs",
+            "T02" => "src/t02.rs",
+            _ => "src/t03.rs",
+        };
+        fs::create_dir_all("src")
+            .and_then(|()| fs::write(file, format!("pub fn f_{tid}() -> i32 {{ 1 }}\n")))
+    } else {
+        Err(io::Error::other(format!("no concurrent peer for {tid}")))
+    };
+    concurrency_state(dir, |state| {
+        state.active -= 1;
+        state.completed += usize::from(result.is_ok());
+        true
+    });
+    result
 }
 
 fn main() {
@@ -69,25 +161,7 @@ fn main() {
                 _ => std::process::exit(9),
             }
         }
-        "concurrent" => {
-            let active_dir = Path::new(&args[1]);
-            let peak_dir = Path::new(&args[2]);
-            let tid = env::var("BITELOCK_TASK_ID").unwrap();
-            let marker = active_dir.join(&tid);
-            fs::write(&marker, b"1").unwrap();
-            thread::sleep(Duration::from_millis(120));
-            let count = fs::read_dir(active_dir).unwrap().count();
-            fs::write(peak_dir.join(&tid), count.to_string()).unwrap();
-            thread::sleep(Duration::from_millis(200));
-            let _ = fs::remove_file(&marker);
-            let file = match tid.as_str() {
-                "T01" => "src/t01.rs",
-                "T02" => "src/t02.rs",
-                _ => "src/t03.rs",
-            };
-            fs::create_dir_all("src").unwrap();
-            fs::write(file, format!("pub fn f_{tid}() -> i32 {{ 1 }}\n")).unwrap();
-        }
+        "concurrent" => concurrent_worker(Path::new(&args[1])).unwrap(), // CHANGED
         "check-with-child" => {
             let marker = Path::new(&args[1]);
             let st = Command::new(env::current_exe().unwrap())
@@ -690,20 +764,29 @@ fn scout_cli_end_to_end() {
     );
     assert_eq!(fs::read_to_string(dir.join("target_src/input.txt")).unwrap(), "dirty\n");
 
-    // Failing/mutating/unsafe cases must preserve previous BRIEF.md and exit 1.
+    // CHANGED: Check both the block reason and the original brief bytes.
+    let brief = dir.join(".project/BRIEF.md");
+    let original_brief = fs::read(&brief).unwrap();
     for sub in ["oversize", "blank", "invalid", "mutate"] {
         set_scout(sub);
-        let (c, _, _) = run_bitelock(dir, &["scout", "target_src"]);
-        assert_eq!(c, 1, "expected block exit 1 for {sub}");
-        assert_eq!(
-            fs::read_to_string(dir.join(".project/BRIEF.md")).unwrap(),
-            "brief from committed input"
-        );
+        let (c, out, err) = run_bitelock(dir, &["scout", "target_src"]);
+        assert_eq!(c, 1, "expected block exit 1 for {sub}: {out}\n{err}");
+        if sub == "mutate" {
+            assert!(
+                err.contains("mutation denied by OS") || err.contains("scout changed the source snapshot"),
+                "{err}"
+            );
+        }
+        assert_eq!(fs::read(&brief).unwrap(), original_brief);
     }
 
     set_scout("ok");
-    assert_eq!(run_bitelock(dir, &["scout", "TARGET_SRC"]).0, 1);
+    let (c, out, err) = run_bitelock(dir, &["scout", "TARGET_SRC"]); // CHANGED
+    assert_eq!(c, 1, "expected case alias to be blocked: {out}\n{err}");
+    assert!(err.contains("scout target is a Git path alias"), "{err}");
+    assert_eq!(fs::read(&brief).unwrap(), original_brief);
     assert_eq!(run_bitelock(dir, &["scout", "target_src/../target_src"]).0, 1);
+    assert_eq!(fs::read(&brief).unwrap(), original_brief); // CHANGED
 
     // Missing scout config exits 2.
     fs::write(
@@ -720,10 +803,12 @@ fn concurrency_cap_and_timeout_descendant_teardown() {
     let dir = tmp.path();
     let mock = mock_exe().to_string_lossy().into_owned();
     let scratch = tempfile::tempdir().unwrap();
-    let active_dir = scratch.path().join("active");
-    fs::create_dir_all(&active_dir).unwrap();
-    let peak_dir = scratch.path().join("peaks");
-    fs::create_dir_all(&peak_dir).unwrap();
+    let state_path = scratch.path().join("state.json"); // CHANGED
+    fs::write(
+        &state_path,
+        br#"{"active": 0, "max_active": 0, "completed": 0}"#,
+    )
+    .unwrap();
     let check_marker = scratch.path().join("check_child_ok");
 
     fs::write(
@@ -738,7 +823,7 @@ fn concurrency_cap_and_timeout_descendant_teardown() {
             "runners": [{
                 "id": "w",
                 "cmd": mock,
-                "args": ["concurrent", active_dir, peak_dir],
+                "args": ["concurrent", scratch.path()], // CHANGED
                 "tier": "standard",
                 "capabilities": ["worker"],
                 "write_access": true,
@@ -768,18 +853,8 @@ fn concurrency_cap_and_timeout_descendant_teardown() {
 
     let (code, out, err) = run_bitelock(dir, &["dispatch"]);
     assert_eq!(code, 0, "{out}\n{err}");
-    let peak = fs::read_dir(&peak_dir)
-        .unwrap()
-        .map(|e| {
-            fs::read_to_string(e.unwrap().path())
-                .unwrap()
-                .trim()
-                .parse::<usize>()
-                .unwrap()
-        })
-        .max()
-        .unwrap();
-    assert_eq!(peak, 2);
+    let state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap(); // CHANGED
+    assert_eq!(state, json!({"active": 0, "max_active": 2, "completed": 3}));
     assert_eq!(fs::read_to_string(&check_marker).unwrap(), "checked");
 
     // Timeout & early-exit descendant teardown.
