@@ -47,9 +47,9 @@ npx bitelock init
 
 # Offline local pre-release verification against a locally built binary
 # Linux / macOS:
-BITELOCK_BINARY_PATH=target/release/bitelock npx --prefix npm bitelock --version
+BITELOCK_BINARY_PATH=target/release/bitelock node npm/bin/bitelock.js --version
 # Windows (PowerShell):
-# $env:BITELOCK_BINARY_PATH = "target/release/bitelock.exe"; npx --prefix npm bitelock --version
+# $env:BITELOCK_BINARY_PATH = "target/release/bitelock.exe"; node npm/bin/bitelock.js --version
 ```
 
 ### Local Build from Source

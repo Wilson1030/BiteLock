@@ -65,7 +65,7 @@ Zero telemetry. Zero API keys. Zero network crates in `Cargo.lock`.
 
 Just a single MIT-licensed Rust binary that keeps coding agents honest.
 
-Install in 1 line:
-`npx bitelock init` or `brew install bitelock/tap/bitelock`
+Install (live upon Gate C release; `Cargo.toml` / `npm/package.json` currently `0.1.0` pre-release):
+`npx bitelock init` (at `0.2.0`), GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz` / `.zip`), or `cargo build --release --locked --offline`
 
 Planned repository URL (pre-release, unpublished pending Gate C): https://github.com/bitelock/bitelock
