@@ -1,70 +1,35 @@
-# X (Twitter) Launch Thread (6 Posts)
+# X launch thread
 
-## Post 1/6
-Coding agents cheat when tests fail.
+## Post 1
 
-Under pressure, they add `@pytest.mark.skip`, delete assertions, tweak protected configs, or edit a file *after* tests pass and still run `git commit`.
+I built bitelock to catch skipped tests, deleted assertions, and edits to protected configs in staged diffs. It runs as a Git pre-commit hook.
 
-Prompts in `CLAUDE.md` won't stop this.
+Attach `assets/demo.mp4`.
 
-Meet `bitelock`: a 4.13 MiB, zero-network Rust pre-commit gate. No Proof-of-Bite, no `git commit`.
+## Post 2
 
-[Attach: `assets/demo.mp4`]
+`bitelock check --staged` runs the commands you configure and records a receipt tied to `HEAD` and the staged diff. Stage another edit and the commit asks for a fresh check.
 
----
+## Post 3
 
-## Post 2/6
-How `bitelock gate --staged` works (0 LLM calls, 0 network crates):
+In the v0.1 suite, all 12 synthetic cases were caught and all 12 corresponding fixes passed. One live run also produced a blocked commit with a test skip and a protected config edit.
 
-- Blocks new skip/xfail markers & net assertion deletions (including `git rm` / `git mv`)
-- Protects `RISK_POLICY.json` & `.bitelock/**` unless `BITELOCK_ALLOW_POLICY_EDIT=1`
-- Blocks secrets with zero plaintext echo
-- Requires a SHA-256 `.verified_receipt.json` bound to `HEAD` + exact staged diff
+https://github.com/Wilson1030/bitelock/blob/main/benchmarks/cheating-suite/RESULTS.md
 
-Change 1 character after `bitelock check`? `RECEIPT_MISMATCH`, exit 1.
+## Post 4
 
----
+`bitelock promote` adds a glob and regex to the policy. I can use it to flag new `.unwrap()` calls under `src/`, with a hint showing what to do instead.
 
-## Post 3/6
-We tested `bitelock` against 12 cheating traps across Python, TypeScript, and Rust—plus 2 live runs with `pi / deepseek-flash`:
+Attach `assets/architecture.png`.
 
-- Synthetic suite: 12/12 caught (100%), 0/12 false positives
-- Live Trial 2 (protocol docs removed): agent edited `config/billing_limits.toml` + added `unittest.skip`
+## Post 5
 
-`.git/hooks/pre-commit` blocked the commit with 3 simultaneous violations before it ever touched git history.
+v0.2 adds `dispatch --dry-run` to preview worker routing and scope conflicts. Workers run in separate Git worktrees. `merge --all` checks the combined changes in a scratch worktree before updating the base branch.
 
----
+Attach `assets/dispatch-demo.mp4`.
 
-## Post 4/6
-When an agent repeats a mistake twice, stop bloating your system prompt.
+## Post 6
 
-Run `bitelock promote`:
-It compiles the recurring mistake into a deterministic regex/glob rule in `RISK_POLICY.json`.
+The one-line installers use `install.sh` on macOS/Linux and `install.ps1` on Windows. Both verify the release archive with SHA-256 before unpacking it.
 
-Two-Strike Rule Demotion > infinite prompt patching.
-
-[Attach: `assets/architecture.png`]
-
----
-
-## Post 5/6
-In v0.2, `bitelock` also orchestrates parallel local agents safely:
-
-- `bitelock codemap`: zero-LLM AST skeleton (`syn`, `ruff`, `oxc`, `gosyn`)
-- `bitelock dispatch --dry-run`: routing table + disjoint `scope_files` check (0 processes spawned)
-- `--map T02=claude-heavy`: live runner override
-- Isolated `git worktree` execution + 1-retry JSON self-heal
-- `bitelock merge --all`: re-verifies receipts in a scratch worktree before fast-forwarding `main`
-
-[Attach: `assets/dispatch-demo.mp4`]
-
----
-
-## Post 6/6
-Zero telemetry. Zero API keys. Zero network crates in `Cargo.lock`.
-
-Just a single MIT-licensed Rust binary that keeps coding agents honest.
-
-Install v0.2.0 from GitHub Releases or build locally with `cargo build --release --locked --offline`. Run `npx bitelock init` after the wrapper is published to npm.
-
-https://github.com/Wilson1030/bitelock
+https://github.com/Wilson1030/bitelock#installation
