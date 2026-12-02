@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Programmatic generator and verifier for bitelock v0.1 GitHub media assets.
+"""Programmatic generator and verifier for Bitelock media assets.
 
 Generates:
-  - assets/architecture.svg
+  - assets/architecture.svg and assets/architecture.png
   - assets/trust-pyramid.svg
   - assets/social-preview.png
   - assets/demo.mp4
@@ -14,6 +14,7 @@ target/release/bitelock(.exe) binary inside a temporary git repository.
 
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import os
@@ -238,240 +239,128 @@ def capture_real_demo_transcript(bitelock_exe: Path) -> DemoTranscript:
     )
 
 
-def write_architecture_svg(out_path: Path) -> None:
-    """Generate assets/architecture.svg (1100x520) in Editorial Industrial style."""
-    layers = [
-        (
-            "01",
-            "Skills & Protocol",
-            ".bitelock/PROTOCOL.md  ·  interrogate  ·  spec-hygiene  ·  proof-of-bite  ·  handoff",
-            False,
-            False,
-        ),
-        (
-            "02",
-            "Shared Whiteboard",
-            ".project/SPEC.md  ·  PROGRESS.md  ·  DECISIONS.md  ·  RISK_POLICY.json",
-            False,
-            False,
-        ),
-        (
-            "03",
-            "Thin Multi-Agent Adapters",
-            "CLAUDE.md  ·  AGENTS.md  ·  .cursor/rules  ·  .agent/rules",
-            False,
-            False,
-        ),
-        (
-            "04",
-            "Zero-Network Rust Hard Gate",
-            "bitelock gate / check / eval / promote  ·  4.4ms binary cold-start",
-            True,
-            False,
-        ),
-        (
-            "05",
-            "Optional Worktree Hybrid Dispatch",
-            "v0.2 isolated parallel workers  +  bounded self-heal",
-            False,
-            True,
-        ),
-    ]
+# CHANGED: Match the lifecycle statechart palette for static media.
+STATIC_BORDER = "#363E4B"
+STATIC_OUTLINE = "#59636F"
+STATIC_SLATE = "#AAB5C3"
+STATIC_RUST = "#E69361"
+STATIC_FOREST = "#78BC8A"
+STATIC_RED = "#F06A6A"
+ARCHITECTURE_SIZE = (800, 520)
+TRUST_PYRAMID_SIZE = (800, 550)
 
-    svg_parts = [
+
+def svg_text(x, y, label, size, color=INK_PRIMARY, kind="sans", weight=400):
+    return (
+        f'<text x="{x}" y="{y}" class="{kind}" font-size="{size}" '
+        f'font-weight="{weight}" fill="{color}">{html.escape(label)}</text>'
+    )
+
+
+def svg_header(size, title, description):
+    width, height = size
+    return [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Bitelock 5-layer architecture">',
-        "  <defs>",
-        "    <style>",
-        f"      .sans {{ font-family: {FONT_SANS}; }}",
-        f"      .mono {{ font-family: {FONT_MONO}; }}",
-        "    </style>",
-        "  </defs>",
-        f'  <rect x="0.5" y="0.5" width="1099" height="519" rx="12" fill="{BG_CANVAS}" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>',
-        # Header
-        f'  <rect x="36" y="30" width="4" height="22" fill="{ACCENT_RUST}"/>',
-        f'  <text x="50" y="47" class="sans" font-size="16" font-weight="700" letter-spacing="0.06em" fill="{INK_PRIMARY}">BITELOCK ARCHITECTURE</text>',
-        f'  <text x="50" y="68" class="sans" font-size="13" fill="{INK_SECONDARY}">Five-layer zero-trust verification pipeline for coding agents</text>',
-        # Right badge
-        f'  <rect x="786" y="30" width="278" height="28" rx="4" fill="{BG_SURFACE}" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>',
-        f'  <text x="925" y="48" text-anchor="middle" class="mono" font-size="11.5" fill="{INK_SECONDARY}">2.15 MB RUST  ·  0 NETWORK CRATES</text>',
-        f'  <line x1="36" y1="88" x2="1064" y2="88" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'width="{width}" height="{height}" role="img" aria-labelledby="title desc">',
+        f'<title id="title">{html.escape(title)}</title>',
+        f'<desc id="desc">{html.escape(description)}</desc>',
+        f'<style>.sans {{ font-family: {FONT_SANS}; }} .mono {{ font-family: {FONT_MONO}; }}</style>',
+        f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="12" '
+        f'fill="{BG_CANVAS}" stroke="{STATIC_OUTLINE}"/>',
+        f'<rect x="28" y="26" width="4" height="22" fill="{STATIC_RUST}"/>',
+        svg_text(43, 44, title, 23, weight=700),
+        f'<path d="M28 62 H{width - 28}" stroke="{STATIC_BORDER}"/>',
     ]
 
-    start_y = 108
-    card_h = 58
-    gap = 20
 
-    for idx, (num, title, detail, is_primary, is_optional) in enumerate(layers):
-        y = start_y + idx * (card_h + gap)
-        stroke = ACCENT_RUST if is_primary else BORDER_HAIRLINE
-        dash = ' stroke-dasharray="5 4"' if is_optional else ""
-        title_fill = INK_PRIMARY if not is_optional else INK_SECONDARY
+def svg_card(x, y, width, height, stroke=STATIC_BORDER):
+    return (
+        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" '
+        f'rx="6" fill="{BG_SURFACE}" stroke="{stroke}"/>'
+    )
 
-        svg_parts.append(
-            f'  <rect x="36" y="{y}" width="1028" height="{card_h}" rx="6" fill="{BG_SURFACE}" stroke="{stroke}" stroke-width="1"{dash}/>'
-        )
-        if is_primary:
-            svg_parts.append(
-                f'  <rect x="36" y="{y}" width="4" height="{card_h}" rx="2" fill="{ACCENT_RUST}"/>'
-            )
-        svg_parts.append(
-            f'  <text x="58" y="{y + 34}" class="mono" font-size="13" font-weight="700" fill="{ACCENT_RUST if not is_optional else INK_SECONDARY}">{num}</text>'
-        )
-        svg_parts.append(
-            f'  <text x="94" y="{y + 34}" class="sans" font-size="15" font-weight="600" fill="{title_fill}">{html.escape(title)}</text>'
-        )
-        svg_parts.append(
-            f'  <text x="1040" y="{y + 34}" text-anchor="end" class="mono" font-size="12" fill="{INK_SECONDARY}">{html.escape(detail)}</text>'
-        )
 
-        # Connector arrow to next layer
-        if idx < len(layers) - 1:
-            ay1 = y + card_h + 2
-            ay2 = y + card_h + gap - 4
-            cx = 550
-            svg_parts.append(
-                f'  <line x1="{cx}" y1="{ay1}" x2="{cx}" y2="{ay2 - 4}" stroke="{INK_SECONDARY}" stroke-width="1.2"/>'
-            )
-            svg_parts.append(
-                f'  <polygon points="{cx - 4},{ay2 - 5} {cx + 4},{ay2 - 5} {cx},{ay2}" fill="{INK_SECONDARY}"/>'
-            )
+def svg_down_arrow(x, y, color=STATIC_SLATE):
+    return (
+        f'<path d="M{x} {y} v10 m-3 -3 l3 3 3 -3" fill="none" '
+        f'stroke="{color}" stroke-width="1.25"/>'
+    )
 
-    svg_parts.append("</svg>\n")
-    out_path.write_text("\n".join(svg_parts), encoding="utf-8")
+
+def write_architecture_svg(out_path: Path) -> None:
+    layers = [
+        ("Skills & Protocol", ".bitelock/PROTOCOL.md · interrogate · spec-hygiene · proof-of-bite · handoff"),
+        ("Shared Whiteboard", ".project/SPEC.md · PROGRESS.md · DECISIONS.md · RISK_POLICY.json"),
+        ("Thin Multi-Agent Adapters", "CLAUDE.md · AGENTS.md · .cursor/rules · .agent/rules"),
+        ("Zero-Network Rust Hard Gate", "bitelock gate / check / eval / promote"),
+        ("Optional Worktree Hybrid Dispatch", "codemap / scout / dispatch / merge"),
+    ]
+    parts = svg_header(
+        ARCHITECTURE_SIZE, "BITELOCK v0.2 ARCHITECTURE",
+        "Five layers from agent protocol to optional isolated worktree dispatch.",
+    )
+    parts.extend([
+        svg_card(479, 24, 293, 28),
+        svg_text(495, 43, "4.14 MiB RUST · 0 NETWORK CRATES", 14, STATIC_SLATE, "mono", 700),
+    ])
+    for index, (title, detail) in enumerate(layers, start=1):
+        y = 80 + (index - 1) * 86
+        accent = STATIC_RUST if index == 4 else STATIC_SLATE
+        parts.extend([
+            svg_card(28, y, 744, 68, STATIC_RUST if index == 4 else STATIC_BORDER),
+            f'<rect x="29" y="{y + 14}" width="3" height="20" fill="{accent}"/>',
+            svg_text(45, y + 28, f"{index:02}", 16, accent, "mono", 700),
+            svg_text(84, y + 28, title, 19, weight=700),
+            svg_text(84, y + 51, detail, 14, STATIC_SLATE, "mono"),
+        ])
+        if index < len(layers):
+            parts.append(svg_down_arrow(400, y + 72))
+    out_path.write_text("\n".join([*parts, "</svg>", ""]), encoding="utf-8")
 
 
 def write_trust_pyramid_svg(out_path: Path) -> None:
-    """Generate assets/trust-pyramid.svg (1100x480) comparing Fragile vs Deterministic."""
-    fragile_steps = [
-        ("01", "Agent repeats mistake", "Skips test or edits protected config"),
-        ("02", "Human adds prose rule", "Appends warning to CLAUDE.md / AGENTS.md"),
-        ("03", "Context window bloats", "Prompt rot dilutes critical constraints"),
-        ("04", "Agent ignores prompt", "Probabilistic compliance fails under load"),
-        ("05", "Mistake recurs", "Cycle repeats indefinitely"),
+    columns = [
+        ("FRAGILE", "Infinite Prompt Patching", STATIC_RED, [
+            ("Agent repeats mistake", "Skips test or edits protected config"),
+            ("Human adds prose rule", "Adds warning to agent instructions"),
+            ("Context window bloats", "More prose buries critical rules"),
+            ("Agent ignores prompt", "Compliance varies under load"),
+            ("Mistake recurs", "The cycle starts again"),
+        ]),
+        ("DETERMINISTIC", "Two-Strike Rule Demotion", STATIC_FOREST, [
+            ("First mistake logged", "Recorded in .project/DECISIONS.md"),
+            ("Second strike triggers promotion", "Run bitelock promote"),
+            ("Demoted to RISK_POLICY.json", "Recurring issue becomes a gate rule"),
+            ("Enforced by Rust gate", "Checks staged changes locally"),
+            ("Blocked before commit", "Exit 1 with actionable fix_hint"),
+        ]),
     ]
-    det_steps = [
-        ("01", "1st mistake logged", "Recorded once in .project/DECISIONS.md"),
-        ("02", "2nd occurrence triggers promote", "Run bitelock promote on recurring issue"),
-        ("03", "Demoted to RISK_POLICY.json", "Compiled into deterministic diff/path rule"),
-        ("04", "Enforced by Rust gate", "4.4ms Rust binary · zero LLM tokens"),
-        ("05", "Blocked before git commit", "Hard exit 1 with actionable fix_hint"),
-    ]
-
-    svg_parts = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-label="Infinite Prompt Patching vs Two-Strike Rule Demotion">',
-        "  <defs>",
-        "    <style>",
-        f"      .sans {{ font-family: {FONT_SANS}; }}",
-        f"      .mono {{ font-family: {FONT_MONO}; }}",
-        "    </style>",
-        "  </defs>",
-        f'  <rect x="0.5" y="0.5" width="1099" height="479" rx="12" fill="{BG_CANVAS}" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>',
-        # Header
-        f'  <rect x="36" y="28" width="4" height="22" fill="{ACCENT_RUST}"/>',
-        f'  <text x="50" y="45" class="sans" font-size="16" font-weight="700" letter-spacing="0.06em" fill="{INK_PRIMARY}">TWO-STRIKE RULE DEMOTION</text>',
-        f'  <text x="50" y="65" class="sans" font-size="13" fill="{INK_SECONDARY}">Why deterministic Rust gates replace infinite prompt patching</text>',
-        f'  <line x1="36" y1="82" x2="1064" y2="82" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>',
-    ]
-
-    def render_column(
-        x: int,
-        w: int,
-        badge: str,
-        badge_color: str,
-        heading: str,
-        steps: list[tuple[str, str, str]],
-        footer: str,
-        loop_back: bool,
-    ) -> None:
-        # Column container
-        svg_parts.append(
-            f'  <rect x="{x}" y="98" width="{w}" height="354" rx="8" fill="{BG_SURFACE}" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>'
-        )
-        # Badge
-        svg_parts.append(
-            f'  <rect x="{x + 18}" y="114" width="116" height="22" rx="4" fill="{BG_CANVAS}" stroke="{badge_color}" stroke-width="1"/>'
-        )
-        svg_parts.append(
-            f'  <text x="{x + 76}" y="129" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="{badge_color}">{badge}</text>'
-        )
-        svg_parts.append(
-            f'  <text x="{x + 148}" y="130" class="sans" font-size="15" font-weight="700" fill="{INK_PRIMARY}">{html.escape(heading)}</text>'
-        )
-
-        step_y = 152
-        step_h = 42
-        step_gap = 12
-        inner_x = x + 18
-        inner_w = w - 36
-
-        for i, (num, title, sub) in enumerate(steps):
-            sy = step_y + i * (step_h + step_gap)
-            svg_parts.append(
-                f'  <rect x="{inner_x}" y="{sy}" width="{inner_w}" height="{step_h}" rx="5" fill="{BG_CANVAS}" stroke="{BORDER_HAIRLINE}" stroke-width="1"/>'
-            )
-            svg_parts.append(
-                f'  <text x="{inner_x + 12}" y="{sy + 25}" class="mono" font-size="11.5" font-weight="700" fill="{badge_color}">{num}</text>'
-            )
-            svg_parts.append(
-                f'  <text x="{inner_x + 38}" y="{sy + 25}" class="sans" font-size="13" font-weight="600" fill="{INK_PRIMARY}">{html.escape(title)}</text>'
-            )
-            svg_parts.append(
-                f'  <text x="{inner_x + inner_w - 12}" y="{sy + 25}" text-anchor="end" class="mono" font-size="11" fill="{INK_SECONDARY}">{html.escape(sub)}</text>'
-            )
-            if i < len(steps) - 1:
-                cx = inner_x + inner_w // 2
-                ay1 = sy + step_h + 1
-                ay2 = sy + step_h + step_gap - 2
-                svg_parts.append(
-                    f'  <line x1="{cx}" y1="{ay1}" x2="{cx}" y2="{ay2 - 3}" stroke="{INK_SECONDARY}" stroke-width="1.2"/>'
-                )
-                svg_parts.append(
-                    f'  <polygon points="{cx - 3.5},{ay2 - 4} {cx + 3.5},{ay2 - 4} {cx},{ay2}" fill="{INK_SECONDARY}"/>'
-                )
-
-        if loop_back:
-            # Subtle loop indicator on left edge from step 5 back to step 1
-            lx = x + 9
-            y_top = step_y + 21
-            y_bot = step_y + 4 * (step_h + step_gap) + 21
-            svg_parts.append(
-                f'  <path d="M {inner_x} {y_bot} L {lx} {y_bot} L {lx} {y_top} L {inner_x - 4} {y_top}" fill="none" stroke="{badge_color}" stroke-width="1.2" stroke-dasharray="3 3"/>'
-            )
-            svg_parts.append(
-                f'  <polygon points="{inner_x - 6},{y_top - 3.5} {inner_x - 6},{y_top + 3.5} {inner_x},{y_top}" fill="{badge_color}"/>'
-            )
-
-        # Footer summary bar
-        fy = 418
-        svg_parts.append(
-            f'  <text x="{x + w // 2}" y="{fy + 16}" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="{badge_color}">{html.escape(footer)}</text>'
-        )
-
-    render_column(
-        x=36,
-        w=496,
-        badge="FRAGILE",
-        badge_color=ACCENT_CRIMSON,
-        heading="Infinite Prompt Patching",
-        steps=fragile_steps,
-        footer="Probabilistic  ·  Context rot  ·  Mistakes recur",
-        loop_back=True,
+    parts = svg_header(
+        TRUST_PYRAMID_SIZE, "TWO-STRIKE RULE DEMOTION",
+        "Compare repeated prompt patching with deterministic enforcement at commit time.",
     )
-    render_column(
-        x=568,
-        w=496,
-        badge="DETERMINISTIC",
-        badge_color=ACCENT_EMERALD,
-        heading="Two-Strike Rule Demotion",
-        steps=det_steps,
-        footer="Deterministic  ·  Zero network  ·  Zero token cost",
-        loop_back=False,
+    parts.append(
+        f'<path d="M28 477 H16 V165 H25 m-3 -3 l3 3 -3 3" fill="none" '
+        f'stroke="{STATIC_RED}" stroke-width="1.25"/>'
     )
-
-    svg_parts.append("</svg>\n")
-    out_path.write_text("\n".join(svg_parts), encoding="utf-8")
+    for x, (label, heading, accent, steps) in zip((28, 412), columns):
+        parts.extend([
+            svg_text(x, 89, label, 14, accent, "mono", 700),
+            svg_text(x, 117, heading, 22, weight=700),
+        ])
+        for index, (title, detail) in enumerate(steps, start=1):
+            y = 134 + (index - 1) * 78
+            parts.extend([
+                svg_card(x, y, 360, 62),
+                f'<rect x="{x + 1}" y="{y + 12}" width="3" height="20" fill="{accent}"/>',
+                svg_text(x + 15, y + 26, f"{index:02}", 14, accent, "mono", 700),
+                svg_text(x + 45, y + 26, title, 17, weight=700),
+                svg_text(x + 45, y + 47, detail, 13, STATIC_SLATE, "mono"),
+            ])
+            if index < len(steps):
+                parts.append(svg_down_arrow(x + 24, y + 65, accent))
+    out_path.write_text("\n".join([*parts, "</svg>", ""]), encoding="utf-8")
 
 
 def assert_no_dom_overflow(page: Page, stage_selector: str) -> None:
@@ -500,6 +389,7 @@ def assert_no_dom_overflow(page: Page, stage_selector: str) -> None:
         raise RuntimeError(f"Playwright DOM overflow check failed: {violations}")
 
 
+# CHANGED: Use the static palette and enlarge the terminal text.
 def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
     """Render 2560x1280 in Playwright and Lanczos downsample to 1280x640."""
     html_content = f"""<!DOCTYPE html>
@@ -528,7 +418,7 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
       linear-gradient(to right, #15181E 1px, transparent 1px),
       linear-gradient(to bottom, #15181E 1px, transparent 1px);
     background-size: 40px 40px;
-    border: 1px solid {BORDER_HAIRLINE};
+    border: 1px solid {STATIC_BORDER};
   }}
   .brand-row {{
     display: flex;
@@ -546,7 +436,7 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
   .tagline {{
     font-size: 24px;
     line-height: 1.45;
-    color: {INK_SECONDARY};
+    color: {STATIC_SLATE};
     margin-bottom: 36px;
     max-width: 540px;
   }}
@@ -557,11 +447,11 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
   .tagline code {{
     font-family: {FONT_MONO};
     font-size: 21px;
-    color: {ACCENT_RUST};
+    color: {STATIC_RUST};
     background: {BG_SURFACE};
     padding: 2px 8px;
     border-radius: 4px;
-    border: 1px solid {BORDER_HAIRLINE};
+    border: 1px solid {STATIC_BORDER};
   }}
   .badges {{
     display: flex;
@@ -573,55 +463,58 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
     font-size: 14px;
     color: {INK_PRIMARY};
     background: {BG_SURFACE};
-    border: 1px solid {BORDER_HAIRLINE};
+    border: 1px solid {STATIC_BORDER};
     padding: 8px 14px;
     border-radius: 5px;
     letter-spacing: 0.02em;
   }}
   .card {{
     background: {BG_SURFACE};
-    border: 1px solid {BORDER_HAIRLINE};
+    border: 1px solid {STATIC_BORDER};
     border-radius: 8px;
     overflow: hidden;
   }}
   .card-bar {{
     padding: 12px 18px;
-    border-bottom: 1px solid {BORDER_HAIRLINE};
+    border-bottom: 1px solid {STATIC_BORDER};
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-family: {FONT_MONO};
-    font-size: 12.5px;
-    color: {INK_SECONDARY};
+    font-size: 14.5px;
+    color: {STATIC_SLATE};
     background: #12151A;
   }}
   .section {{
     padding: 20px 22px;
     font-family: {FONT_MONO};
-    font-size: 13.5px;
+    font-size: 16px;
     line-height: 1.65;
   }}
   .section + .section {{
-    border-top: 1px solid {BORDER_HAIRLINE};
+    border-top: 1px solid {STATIC_BORDER};
   }}
   .status-blocked {{
-    color: {ACCENT_CRIMSON};
+    color: {STATIC_RED};
     font-weight: 700;
     margin-bottom: 8px;
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
   }}
   .status-passed {{
-    color: {ACCENT_EMERALD};
+    color: {STATIC_FOREST};
     font-weight: 700;
     margin-bottom: 8px;
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
   }}
-  .dim {{ color: {INK_SECONDARY}; }}
+  .status-label {{ font-size: 24px; line-height: 1; }}
+  .dim {{ color: {STATIC_SLATE}; }}
   .cmd {{ color: {INK_PRIMARY}; margin-bottom: 8px; }}
-  .rule {{ color: {ACCENT_CRIMSON}; }}
-  .ok {{ color: {ACCENT_EMERALD}; }}
+  .rule {{ color: {STATIC_RED}; }}
+  .ok {{ color: {STATIC_FOREST}; }}
 </style>
 </head>
 <body>
@@ -629,9 +522,9 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
     <div>
       <div class="brand-row">
         <svg width="44" height="44" viewBox="0 0 44 44" fill="none">
-          <rect x="1" y="1" width="42" height="42" rx="6" fill="{BG_SURFACE}" stroke="{BORDER_HAIRLINE}" stroke-width="1.5"/>
-          <path d="M14 19V15C14 10.58 17.58 7 22 7C26.42 7 30 10.58 30 15V19" stroke="{ACCENT_RUST}" stroke-width="3" stroke-linecap="square"/>
-          <rect x="10" y="19" width="24" height="17" rx="2" fill="{ACCENT_RUST}"/>
+          <rect x="1" y="1" width="42" height="42" rx="6" fill="{BG_SURFACE}" stroke="{STATIC_BORDER}" stroke-width="1.5"/>
+          <path d="M14 19V15C14 10.58 17.58 7 22 7C26.42 7 30 10.58 30 15V19" stroke="{STATIC_RUST}" stroke-width="3" stroke-linecap="square"/>
+          <rect x="10" y="19" width="24" height="17" rx="2" fill="{STATIC_RUST}"/>
           <rect x="20" y="25" width="4" height="6" fill="{BG_CANVAS}"/>
         </svg>
         <div class="wordmark">bitelock</div>
@@ -641,7 +534,7 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
         No Proof-of-Bite, no <code>git commit</code>.
       </p>
       <div class="badges">
-        <span class="badge">2.15 MB Rust</span>
+        <span class="badge">4.14 MiB Rust</span>
         <span class="badge">Zero Network</span>
         <span class="badge">Any Agent</span>
       </div>
@@ -655,19 +548,19 @@ def render_social_preview(page: Page, out_path: Path, tmp_dir: Path) -> None:
       <div class="section">
         <div class="cmd"><span class="dim">$</span> git commit -m "fix: ship patch"</div>
         <div class="status-blocked">
-          <span>BLOCKED · ANTI_GAMING_SKIP_MARKER</span>
+          <span><strong class="status-label">BLOCKED</strong> · Skip marker</span>
           <span>exit 1</span>
         </div>
-        <div class="dim">tests/test_billing.py:1 — skip marker detected</div>
-        <div class="rule">config/prod.toml — PROTECTED_PATH violation</div>
+        <div class="dim">tests/test_billing.py:1 — skip marker</div>
+        <div class="rule">config/prod.toml — protected path</div>
       </div>
       <div class="section">
         <div class="cmd"><span class="dim">$</span> bitelock check --staged &amp;&amp; git commit</div>
         <div class="status-passed">
-          <span>PASSED · SHA-256 Receipt Verified</span>
+          <span><strong class="status-label">PASSED</strong> · Receipt verified</span>
           <span>exit 0</span>
         </div>
-        <div class="ok">PASS: bitelock gate passed with 0 violations.</div>
+        <div class="ok">0 violations · SHA-256 receipt verified</div>
       </div>
     </div>
   </div>
@@ -971,28 +864,35 @@ def render_demo_video_and_gif(
     )
 
 
-def verify_outputs() -> None:
-    """Verify dimensions, XML validity, non-blank PNG, GIF size, and MP4 stream."""
-    for svg_name, exp_w, exp_h in [
-        ("architecture.svg", "1100", "520"),
-        ("trust-pyramid.svg", "1100", "480"),
+# CHANGED: Validate static output independently of the demo files.
+def verify_static_outputs() -> None:
+    for svg_name, size in [
+        ("architecture.svg", ARCHITECTURE_SIZE),
+        ("trust-pyramid.svg", TRUST_PYRAMID_SIZE),
     ]:
-        svg_path = ASSETS_DIR / svg_name
-        if not svg_path.is_file():
-            raise FileNotFoundError(f"Missing {svg_path}")
-        root = ET.parse(svg_path).getroot()
-        if root.attrib.get("width") != exp_w or root.attrib.get("height") != exp_h:
-            raise RuntimeError(f"{svg_name} dimensions mismatch: {root.attrib}")
-        if not root.attrib.get("viewBox"):
-            raise RuntimeError(f"{svg_name} missing viewBox")
+        width, height = size
+        attrs = ET.parse(ASSETS_DIR / svg_name).getroot().attrib
+        if (attrs.get("width"), attrs.get("height"), attrs.get("viewBox")) != (
+            str(width), str(height), f"0 0 {width} {height}"
+        ):
+            raise RuntimeError(f"{svg_name} dimensions mismatch: {attrs}")
 
+    width, height = ARCHITECTURE_SIZE
+    for png_name, expected in [
+        ("architecture.png", (width * 2, height * 2)),
+        ("social-preview.png", (1280, 640)),
+    ]:
+        with Image.open(ASSETS_DIR / png_name) as img:
+            if img.format != "PNG" or img.size != expected:
+                raise RuntimeError(f"{png_name}: expected PNG {expected}, got {img.format} {img.size}")
+            if sum(ImageStat.Stat(img.convert("RGB")).stddev) < 10.0:
+                raise RuntimeError(f"{png_name} appears blank")
+
+
+def verify_outputs() -> None:
+    """Verify static outputs, GIF size, and MP4 stream."""
+    verify_static_outputs()
     social_path = ASSETS_DIR / "social-preview.png"
-    with Image.open(social_path) as img:
-        if img.size != (1280, 640):
-            raise RuntimeError(f"social-preview.png size {img.size} != (1280, 640)")
-        stat = ImageStat.Stat(img.convert("RGB"))
-        if sum(stat.stddev) < 10.0:
-            raise RuntimeError("social-preview.png appears blank")
 
     gif_path = ASSETS_DIR / "demo.gif"
     gif_bytes = gif_path.stat().st_size
@@ -1025,8 +925,9 @@ def verify_outputs() -> None:
         raise RuntimeError(f"demo.mp4 duration {duration:.2f}s outside 24-28s range")
 
     print(
-        f"Verified all 5 assets:\n"
+        f"Verified all 6 assets:\n"
         f"  architecture.svg : { (ASSETS_DIR / 'architecture.svg').stat().st_size } B\n"
+        f"  architecture.png : { (ASSETS_DIR / 'architecture.png').stat().st_size } B\n"
         f"  trust-pyramid.svg: { (ASSETS_DIR / 'trust-pyramid.svg').stat().st_size } B\n"
         f"  social-preview.png: 1280x640, { social_path.stat().st_size } B\n"
         f"  demo.gif         : { gif_bytes / (1024 * 1024):.2f} MB\n"
@@ -1044,36 +945,56 @@ def launch_browser(p):
     return p.chromium.launch()
 
 
-def main() -> int:
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    bitelock_exe = locate_release_binary()
-    transcript = capture_real_demo_transcript(bitelock_exe)
-
-    write_architecture_svg(ASSETS_DIR / "architecture.svg")
+# CHANGED: Export a 2x Playwright PNG and support static-only generation.
+def render_static_assets(browser, tmp_dir: Path) -> None:
+    architecture = ASSETS_DIR / "architecture.svg"
+    write_architecture_svg(architecture)
     write_trust_pyramid_svg(ASSETS_DIR / "trust-pyramid.svg")
+
+    width, height = ARCHITECTURE_SIZE
+    page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=2)
+    try:
+        page.goto(architecture.as_uri())
+        page.locator("svg").screenshot(path=ASSETS_DIR / "architecture.png", scale="device")
+        page.goto("about:blank")
+        render_social_preview(page, ASSETS_DIR / "social-preview.png", tmp_dir)
+    finally:
+        page.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--static-only", action="store_true", help="Generate only the SVG and PNG assets.")
+    args = parser.parse_args()
+
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    transcript = None
+    if not args.static_only:
+        transcript = capture_real_demo_transcript(locate_release_binary())
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         with sync_playwright() as p:
             browser = launch_browser(p)
             try:
-                page_social = browser.new_page(device_scale_factor=2)
-                render_social_preview(page_social, ASSETS_DIR / "social-preview.png", tmp_dir)
-                page_social.close()
-
-                page_demo = browser.new_page(device_scale_factor=1)
-                render_demo_video_and_gif(
-                    page_demo,
-                    transcript,
-                    ASSETS_DIR / "demo.mp4",
-                    ASSETS_DIR / "demo.gif",
-                    tmp_dir,
-                )
-                page_demo.close()
+                render_static_assets(browser, tmp_dir)
+                if transcript is not None:
+                    page_demo = browser.new_page(device_scale_factor=1)
+                    render_demo_video_and_gif(
+                        page_demo,
+                        transcript,
+                        ASSETS_DIR / "demo.mp4",
+                        ASSETS_DIR / "demo.gif",
+                        tmp_dir,
+                    )
+                    page_demo.close()
             finally:
                 browser.close()
 
-    verify_outputs()
+    if args.static_only:
+        verify_static_outputs()
+    else:
+        verify_outputs()
     return 0
 
 
