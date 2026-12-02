@@ -109,22 +109,25 @@ def merge_and_recovery():
             "Verify published ref and tree",
         ), FOREST),
         arrow("M240 941 V963", "forest"),
-        text(253, 956, "cleanup succeeds", FOREST, 13),
+        text(253, 956, "task and scratch cleaned", FOREST, 13),
         arrow("M452 884 H634 V963", "rust"),
         text(646, 947, "cleanup fails", RUST, 13),
         *card(28, 963, 424, 68, "MERGED", (
-            "Owned worktrees and refs removed",
+            "Owned task worktree and ref cleaned",
         ), FOREST),
         *card(497, 963, 275, 68, "CLEANUP_PENDING", (
             "Integration already published",
         ), RUST),
-        arrow("M634 1031 V1061", "rust"),
-        *card(368, 1061, 404, 110, "bitelock doctor --fix", (
-            "Verify published OID and clean owned inactive residue",
-            "Record MERGED when cleanup succeeds",
-            "Safe to rerun; no re-merge or unrelated cleanup",
+        # CHANGED: Task recovery can finish while managed scratch residue remains.
+        arrow("M634 1031 V1051", "rust"),
+        *card(368, 1051, 404, 129, "bitelock doctor --fix", (
+            "Verify published OID; clean owned task worktree/ref",
+            "Record MERGED; scratch cleanup is best-effort",
+            "Scratch residue: doctor.merge.scratch_leftover",
+            "Safe to rerun without re-merging",
         )),
         arrow("M368 1116 H240 V1031", "forest"),
+        text(249, 1105, "task cleanup verified", FOREST, 12),
         *card(497, 678, 275, 145, "Interrupted publication", (
             "READY_TO_MERGE with intent:",
             "doctor --fix reconciles a verified",
