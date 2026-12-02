@@ -148,7 +148,7 @@ async function ensureCachedBinary({ target, ext, bin }) {
 
   const baseUrl =
     process.env.BITELOCK_RELEASE_BASE_URL ||
-    `https://github.com/bitelock/bitelock/releases/download/${tag}`;
+    `https://github.com/Wilson1030/bitelock/releases/download/${tag}`; // CHANGED
   const archiveUrl = `${baseUrl}/${archiveName}`;
   const shaUrl = `${baseUrl}/${archiveName}.sha256`;
 
