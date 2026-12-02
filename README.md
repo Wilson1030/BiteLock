@@ -1,12 +1,12 @@
-# bitelock
+# BiteLock
 
-Bitelock runs checks on staged changes before you commit. It can also run local coding agents in separate Git worktrees and verify their changes before merging.
+BiteLock runs checks on staged changes before you commit. It can also run local coding agents in separate Git worktrees and verify their changes before merging.
 
 [![CI](https://github.com/Wilson1030/bitelock/actions/workflows/ci.yml/badge.svg)](https://github.com/Wilson1030/bitelock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Wilson1030/bitelock?style=flat-square)](https://github.com/Wilson1030/bitelock/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-![Bitelock blocking a staged change at commit time](assets/demo.gif)
+![BiteLock blocking a staged change at commit time](assets/demo.gif)
 
 ## Installation
 
@@ -22,7 +22,7 @@ On Windows (x86-64, PowerShell)
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Wilson1030/bitelock/main/install.ps1 | iex"
 ```
 
-The installers verify the v0.2.0 release archive against `SHA256SUMS.txt` before extracting it. They install to `~/.local/bin` on macOS and Linux and `%LOCALAPPDATA%\bitelock\bin` on Windows. Set `BITELOCK_INSTALL_DIR` to use a different directory and add it to `PATH` if prompted. Bitelock also needs Git on `PATH`.
+The installers verify the v0.2.0 release archive against `SHA256SUMS.txt` before extracting it. They install to `~/.local/bin` on macOS and Linux and `%LOCALAPPDATA%\bitelock\bin` on Windows. Set `BITELOCK_INSTALL_DIR` to use a different directory and add it to `PATH` if prompted. BiteLock also needs Git on `PATH`.
 
 Build from a checkout with the dependencies already cached.
 
@@ -65,7 +65,7 @@ bitelock eval
 
 ## What it checks
 
-1. Changes to protected paths, including the policy and Bitelock's own files.
+1. Changes to protected paths, including the policy and BiteLock's own files.
 2. New skip or expected-failure markers and net assertion removals in tests, including deletions in removed or relocated test files. If configured, the gate also requires a spec update for changes above a file-count limit.
 3. Known secret patterns and likely tokens in added lines. Reports omit the matched values.
 4. Custom rules that match added lines by path glob and regular expression.
@@ -101,7 +101,7 @@ bitelock doctor --fix
 
 `codemap` indexes symbols in Rust, Python, JS/TS, and Go. `scout` runs a read-only runner on a snapshot of committed files and writes `.project/BRIEF.md`. `dispatch --dry-run` shows runner selection and scope conflicts without starting workers. An actual dispatch creates separate worktrees and gives a worker one retry if verification rejects its changes. `merge --all` rechecks ready changes together in a scratch worktree before updating the checked-out base branch. `doctor --fix` handles supported repairs, including cleanup after an interrupted merge.
 
-![Bitelock previewing and running a worktree dispatch](assets/dispatch-demo.gif)
+![BiteLock previewing and running a worktree dispatch](assets/dispatch-demo.gif)
 
 <details>
 <summary>Dispatch, merge, and recovery states</summary>
@@ -112,9 +112,9 @@ bitelock doctor --fix
 
 ## Design & footprint
 
-![Bitelock architecture](assets/architecture.svg)
+![BiteLock architecture](assets/architecture.svg)
 
-Bitelock is a single Rust binary that calls system Git. Its checks run locally with no telemetry or model calls. [CI](.github/workflows/ci.yml) checks [Cargo.lock](Cargo.lock) for network dependencies such as `reqwest`, `hyper`, `tokio`, `ureq`, `rustls`, and `openssl`. Commands and agent runners you configure may use the network.
+BiteLock is a single Rust binary that calls system Git. Its checks run locally with no telemetry or model calls. [CI](.github/workflows/ci.yml) checks [Cargo.lock](Cargo.lock) for network dependencies such as `reqwest`, `hyper`, `tokio`, `ureq`, `rustls`, and `openssl`. Commands and agent runners you configure may use the network.
 
 The stripped x86-64 Windows build measured 4.14 MiB (4,336,640 bytes). The [Linux and macOS CI jobs](https://github.com/Wilson1030/bitelock/actions/runs/46859729116) passed the under-20 ms median wall-time check for `gate --staged`. On the measured Windows host, the `bitelock --version` cold-start median was about 4.2–5.0 ms across runs. A standalone `git diff --cached` through Git for Windows' MSYS2 `git.exe` took 21–28 ms in recorded runs, before the rest of the staged gate.
 

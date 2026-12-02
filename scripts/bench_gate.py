@@ -60,9 +60,12 @@ def time_cmd_ms(cmd: list[str], cwd: Path) -> float:
     return round(elapsed_ms, 3)
 
 
-def measure_median_ms(cmd: list[str], cwd: Path) -> tuple[list[float], float]:
-    # 1 warm-up run followed by 10 timed cold-start invocations.
-    time_cmd_ms(cmd, cwd)
+def measure_median_ms(
+    cmd: list[str], cwd: Path, *, warmup_runs: int = 1
+) -> tuple[list[float], float]:
+    # CHANGED: Warm filesystem and code-signing caches before timing.
+    for _ in range(warmup_runs):
+        run_checked(cmd, cwd)
     runs = [time_cmd_ms(cmd, cwd) for _ in range(TIMED_RUNS)]
     return runs, round(statistics.median(runs), 3)
 
@@ -108,7 +111,7 @@ def main() -> int:
         run_checked([str(bin_path), "check", "--staged"], sandbox)
 
         runs_ms, wall_median_ms = measure_median_ms(
-            [str(bin_path), "gate", "--staged"], sandbox
+            [str(bin_path), "gate", "--staged"], sandbox, warmup_runs=5
         )
         _, git_single_spawn_median_ms = measure_median_ms(
             ["git", "diff", "--cached", "--unified=0", "--no-color"], sandbox
