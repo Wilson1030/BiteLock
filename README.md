@@ -17,21 +17,21 @@
 # macOS / Linux (Homebrew)
 brew install bitelock/tap/bitelock
 
-# macOS / Linux (shell)
-curl -fsSL https://raw.githubusercontent.com/bitelock/bitelock/main/install.sh | sh
+# macOS / Linux (shell, cargo-dist release installer; live upon public Gate C release)
+curl -fsSL https://github.com/bitelock/bitelock/releases/latest/download/bitelock-installer.sh | sh
 ```
 
 ```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/bitelock/bitelock/main/install.ps1 | iex
+# Windows (PowerShell, cargo-dist release installer; live upon public Gate C release)
+irm https://github.com/bitelock/bitelock/releases/latest/download/bitelock-installer.ps1 | iex
 ```
 
 ```bash
-# Cross-platform (Node / npx)
+# Cross-platform (Node / npx; live upon public Gate C release)
 npx bitelock init
 ```
 
-Or build from source offline with Cargo (`cargo build --release --locked --offline`).
+> **Pre-release note:** Release installer assets (`bitelock-installer.sh`, `bitelock-installer.ps1`), Homebrew tap, and `npx bitelock` become live upon public Gate C release. For local source builds now, use `cargo build --release --locked --offline`.
 
 ---
 

@@ -638,12 +638,15 @@ def render_video_and_gif(
     )
 
 
+ALLOWED_MP4_BRANDS = {"isom", "iso2", "mp41", "mp42", "avc1", "M4V ", "dash"}
+
+
 def _ffprobe_stream(path: Path) -> dict:
     probe = subprocess.run(
         [
             "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-            # // CHANGED: Probe the container as well as the video stream.
-            "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames,duration:format=format_name",
+            # // CHANGED: Probe the container and major_brand as well as the video stream.
+            "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames,duration:format=format_name:format_tags=major_brand",
             "-of", "json", str(path),
         ],
         check=True,
@@ -654,7 +657,13 @@ def _ffprobe_stream(path: Path) -> dict:
     streams = info.get("streams", [])
     if not streams:
         raise RuntimeError(f"No video stream found in {path}")
-    return {**streams[0], "format_name": info.get("format", {}).get("format_name", "")}
+    fmt = info.get("format", {})
+    tags = fmt.get("tags", {}) or {}
+    return {
+        **streams[0],
+        "format_name": fmt.get("format_name", ""),
+        "major_brand": tags.get("major_brand", ""),
+    }
 
 
 def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
@@ -683,13 +692,20 @@ def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
     if gif_frames <= 0 or not (20.0 <= gif_dur <= 25.0):
         raise RuntimeError(f"dispatch-demo.gif frames={gif_frames}, duration={gif_dur:.2f}s outside 20.0-25.0s")
 
-    # // CHANGED: Require both the MP4 header and the probed container.
+    # // CHANGED: Require both the MP4 ftyp major_brand and the probed container/brand.
     with mp4_path.open("rb") as mp4:
-        if mp4.read(8)[4:8] != b"ftyp":
+        header_box = mp4.read(12)
+        if len(header_box) < 12 or header_box[4:8] != b"ftyp":
             raise RuntimeError(f"Invalid MP4 ftyp box in {mp4_path}")
+        ftyp_brand = header_box[8:12].decode("ascii", errors="replace")
+        if ftyp_brand not in ALLOWED_MP4_BRANDS:
+            raise RuntimeError(f"Unexpected MP4 major_brand: {ftyp_brand!r} in {mp4_path}")
     mp4_info = _ffprobe_stream(mp4_path)
     if "mp4" not in mp4_info["format_name"].split(","):
         raise RuntimeError(f"Unexpected MP4 ffprobe format: {mp4_info['format_name']!r}")
+    mp4_brand = mp4_info.get("major_brand", "")
+    if mp4_brand not in ALLOWED_MP4_BRANDS:
+        raise RuntimeError(f"Unexpected MP4 major_brand: {mp4_brand!r} in {mp4_path}")
     mp4_dur = float(mp4_info["duration"])
     mp4_frames = int(mp4_info["nb_read_frames"])
     if (
