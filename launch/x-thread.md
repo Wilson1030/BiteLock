@@ -2,7 +2,7 @@
 
 ## Post 1
 
-I built bitelock to catch skipped tests, deleted assertions, and edits to protected configs in staged diffs. It runs as a Git pre-commit hook.
+I built BiteLock to catch skipped tests, deleted assertions, and edits to protected configs in staged diffs. It runs as a Git pre-commit hook.
 
 Attach `assets/demo.mp4`.
 

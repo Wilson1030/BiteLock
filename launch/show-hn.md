@@ -1,6 +1,6 @@
-# Show HN: bitelock, a Git pre-commit hook for coding agents
+# Show HN: BiteLock, a Git pre-commit hook for coding agents
 
-I built bitelock to catch changes like a failing test being marked skipped. It’s a Rust CLI that checks staged changes from a local pre-commit hook.
+I built BiteLock to catch changes like a failing test being marked skipped. It’s a Rust CLI that checks staged changes from a local pre-commit hook.
 
 I run `bitelock check --staged` after staging a change. It runs the test or lint commands I've configured and saves a receipt tied to `HEAD` and the staged diff. If I stage another edit, the hook asks me to rerun the checks. The hook also flags new test skips, removed assertions, changes to protected files, and likely secrets in added lines.
 

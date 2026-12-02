@@ -1,6 +1,6 @@
-# bitelock v0.2.0
+# BiteLock v0.2.0
 
-Bitelock can now run local coding agents in separate Git worktrees and verify their combined changes before updating the base branch.
+BiteLock can now run local coding agents in separate Git worktrees and verify their combined changes before updating the base branch.
 
 - `codemap` writes a symbol index for Rust, Python, JavaScript, TypeScript, and Go to `.project/CODEMAP.md`.
 - `scout <path>` runs a configured read-only runner against a snapshot of committed files and writes its summary to `.project/BRIEF.md`.
