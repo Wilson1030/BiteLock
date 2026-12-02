@@ -116,7 +116,7 @@ bitelock doctor --fix
 
 BiteLock is a single Rust binary that calls system Git. Its checks run locally with no telemetry or model calls. [CI](.github/workflows/ci.yml) checks [Cargo.lock](Cargo.lock) for network dependencies such as `reqwest`, `hyper`, `tokio`, `ureq`, `rustls`, and `openssl`. Commands and agent runners you configure may use the network.
 
-The stripped x86-64 Windows build measured 4.14 MiB (4,336,640 bytes). The [Linux and macOS CI jobs](https://github.com/Wilson1030/bitelock/actions/runs/46859729116) passed the under-20 ms median wall-time check for `gate --staged`. On the measured Windows host, the `bitelock --version` cold-start median was about 4.2–5.0 ms across runs. A standalone `git diff --cached` through Git for Windows' MSYS2 `git.exe` took 21–28 ms in recorded runs, before the rest of the staged gate.
+The stripped x86-64 Windows build measured 4.14 MiB (4,336,640 bytes). Linux CI enforces a median wall time under 20 ms for `gate --staged`. macOS and Windows CI enforce a median cold start under 20 ms and a median gate overhead under 30 ms above standalone Git. On the measured Windows host, the `bitelock --version` cold-start median was about 4.2–5.0 ms across runs. A standalone `git diff --cached` through Git for Windows' MSYS2 `git.exe` took 21–28 ms in recorded runs, before the rest of the staged gate.
 
 ## Agent support
 
