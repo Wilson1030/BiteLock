@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant}; // CHANGED
 
 fn heartbeat(path: &Path) {
     let mut f = OpenOptions::new().create(true).append(true).open(path).unwrap();
@@ -75,10 +75,18 @@ fn main() {
             let tid = env::var("BITELOCK_TASK_ID").unwrap();
             let marker = active_dir.join(&tid);
             fs::write(&marker, b"1").unwrap();
-            thread::sleep(Duration::from_millis(120));
-            let count = fs::read_dir(active_dir).unwrap().count();
+            // CHANGED: Wait for a peer or a recorded sample from the first pair.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let count = loop {
+                let count = fs::read_dir(active_dir).unwrap().count();
+                if count >= 2 || fs::read_dir(peak_dir).unwrap().next().is_some() {
+                    break count;
+                }
+                assert!(Instant::now() < deadline, "no concurrent peer for {tid}");
+                thread::sleep(Duration::from_millis(10));
+            };
             fs::write(peak_dir.join(&tid), count.to_string()).unwrap();
-            thread::sleep(Duration::from_millis(200));
+            thread::sleep(Duration::from_millis(350)); // CHANGED
             let _ = fs::remove_file(&marker);
             let file = match tid.as_str() {
                 "T01" => "src/t01.rs",
@@ -690,20 +698,29 @@ fn scout_cli_end_to_end() {
     );
     assert_eq!(fs::read_to_string(dir.join("target_src/input.txt")).unwrap(), "dirty\n");
 
-    // Failing/mutating/unsafe cases must preserve previous BRIEF.md and exit 1.
+    // CHANGED: Check both the block reason and the original brief bytes.
+    let brief = dir.join(".project/BRIEF.md");
+    let original_brief = fs::read(&brief).unwrap();
     for sub in ["oversize", "blank", "invalid", "mutate"] {
         set_scout(sub);
-        let (c, _, _) = run_bitelock(dir, &["scout", "target_src"]);
-        assert_eq!(c, 1, "expected block exit 1 for {sub}");
-        assert_eq!(
-            fs::read_to_string(dir.join(".project/BRIEF.md")).unwrap(),
-            "brief from committed input"
-        );
+        let (c, out, err) = run_bitelock(dir, &["scout", "target_src"]);
+        assert_eq!(c, 1, "expected block exit 1 for {sub}: {out}\n{err}");
+        if sub == "mutate" {
+            assert!(
+                err.contains("mutation denied by OS") || err.contains("scout changed the source snapshot"),
+                "{err}"
+            );
+        }
+        assert_eq!(fs::read(&brief).unwrap(), original_brief);
     }
 
     set_scout("ok");
-    assert_eq!(run_bitelock(dir, &["scout", "TARGET_SRC"]).0, 1);
+    let (c, out, err) = run_bitelock(dir, &["scout", "TARGET_SRC"]); // CHANGED
+    assert_eq!(c, 1, "expected case alias to be blocked: {out}\n{err}");
+    assert!(err.contains("scout target is a Git path alias"), "{err}");
+    assert_eq!(fs::read(&brief).unwrap(), original_brief);
     assert_eq!(run_bitelock(dir, &["scout", "target_src/../target_src"]).0, 1);
+    assert_eq!(fs::read(&brief).unwrap(), original_brief); // CHANGED
 
     // Missing scout config exits 2.
     fs::write(
@@ -768,6 +785,9 @@ fn concurrency_cap_and_timeout_descendant_teardown() {
 
     let (code, out, err) = run_bitelock(dir, &["dispatch"]);
     assert_eq!(code, 0, "{out}\n{err}");
+    for id in ["T01", "T02", "T03"] {
+        assert!(peak_dir.join(id).is_file(), "missing worker sample for {id}"); // CHANGED
+    }
     let peak = fs::read_dir(&peak_dir)
         .unwrap()
         .map(|e| {

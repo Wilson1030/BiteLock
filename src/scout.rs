@@ -234,14 +234,15 @@ impl Git<'_> {
         let separator = |ch| ch == '/' || cfg!(windows) && ch == '\\';
         for name in target.split(separator) {
             check_name(name)?;
+            // CHANGED: Reject a Git path alias even on a case-sensitive filesystem.
+            let args = ["ls-tree", "-z", &tree];
+            let entries = self.output(self.command(&args), args[0])?;
+            tree = select_tree(&entries, name)?;
             directory.push(name);
             checked_metadata(&directory, true)?;
             if directory.canonicalize()? != directory {
                 return Err(invalid("scout target uses a filesystem alias"));
             }
-            let args = ["ls-tree", "-z", &tree];
-            let entries = self.output(self.command(&args), args[0])?;
-            tree = select_tree(&entries, name)?;
         }
         Ok(tree)
     }
