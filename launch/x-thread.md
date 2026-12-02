@@ -43,7 +43,7 @@ It compiles the recurring mistake into a deterministic regex/glob rule in `RISK_
 
 Two-Strike Rule Demotion > infinite prompt patching.
 
-[Attach: `assets/architecture.svg`]
+[Attach: `assets/architecture.png`]
 
 ---
 
@@ -65,7 +65,6 @@ Zero telemetry. Zero API keys. Zero network crates in `Cargo.lock`.
 
 Just a single MIT-licensed Rust binary that keeps coding agents honest.
 
-Install (live upon Gate C release; `Cargo.toml` / `npm/package.json` currently `0.1.0` pre-release):
-`npx bitelock init` (at `0.2.0`), GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz` / `.zip`), or `cargo build --release --locked --offline`
+Install v0.2.0 from GitHub Releases or build locally with `cargo build --release --locked --offline`. Run `npx bitelock init` after the wrapper is published to npm.
 
-Planned repository URL (pre-release, unpublished pending Gate C): https://github.com/bitelock/bitelock
+https://github.com/Wilson1030/bitelock
