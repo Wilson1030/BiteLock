@@ -37,12 +37,21 @@ $ErrorActionPreference = 'Stop'
 $archive = 'bitelock-v0.2.0-x86_64-pc-windows-msvc.zip'
 Invoke-WebRequest -Uri "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$archive" -OutFile $archive
 Invoke-WebRequest -Uri 'https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt' -OutFile 'SHA256SUMS.txt'
-$entries = @(Get-Content 'SHA256SUMS.txt' | Where-Object { $_ -match "^([0-9a-f]{64})  $([regex]::Escape($archive))$" })
+$entries = @(Get-Content 'SHA256SUMS.txt' | Where-Object { $_ -match "^([0-9a-fA-F]{64})  $([regex]::Escape($archive))$" })
 if ($entries.Count -ne 1) { throw "Expected 1 checksum entry for $archive, found $($entries.Count)" }
 $expected = ($entries[0] -split '  ', 2)[0].ToLowerInvariant()
-$actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$fs = $null
+try {
+  $fs = [System.IO.File]::OpenRead((Resolve-Path $archive).Path)
+  $actual = [System.BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '').ToLowerInvariant()
+} finally {
+  if ($null -ne $fs) { $fs.Close() }
+  if ($null -ne $sha) { $sha.Dispose() }
+}
 if ($actual -ne $expected) { throw "Checksum mismatch for ${archive}: expected $expected, got $actual" }
-Expand-Archive -Path $archive -DestinationPath .
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $archive).Path, (Join-Path $PWD 'bitelock-release'))
 ```
 
 ### Cross-Platform `npx` Wrapper (live upon public Gate C release)

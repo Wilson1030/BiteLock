@@ -739,6 +739,14 @@ def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
             f"Frame count mismatch: dispatch-demo.gif has {gif_frames} frames, "
             f"dispatch-demo.mp4 has {mp4_frames} frames"
         )
+    with Image.open(gif_path) as im:
+        if getattr(im, "n_frames", 1) != gif_frames:
+            raise RuntimeError(
+                f"Pillow frame count mismatch: {getattr(im, 'n_frames', 1)} != {gif_frames}"
+            )
+        for idx in range(im.n_frames):
+            im.seek(idx)
+            im.load()
 
     print(
         f"Verified dispatch-demo assets:\n"
