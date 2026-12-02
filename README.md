@@ -61,7 +61,7 @@ bitelock eval
 
 `init` creates `.project/RISK_POLICY.json` and installs a pre-commit hook. Before running `check`, put your test or lint commands in the policy's `checks` array and stage the changes to verify. `check` runs the configured commands and writes `.project/.verified_receipt.json`. Run it again if you change the staged diff or `HEAD`.
 
-`gate --staged` is the check the hook runs on `git commit`. Fill in `.project/SPEC.md` and add a `[PROOF-OF-BITE]` block with the command and observed result before running `eval`.
+`gate --staged` is the check the hook runs on `git commit`. Before running `bitelock eval`, fill in `.project/SPEC.md` and complete the `[PROOF-OF-BITE]` block in `.project/PROGRESS.md`. The block needs a claim, the command, its exit code, the observed result, and anything still unverified.
 
 ## What it checks
 
