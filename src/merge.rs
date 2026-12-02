@@ -1377,40 +1377,31 @@ pub(crate) fn cleanup_all_managed_scratch(
     common_dir: &Path,
 ) -> Result<(), String> {
     let worktrees = git::list_worktrees(git_exe, repo)?;
+    // CHANGED: Keep Git-registered paths out of the filesystem sweep even after a removal refusal.
+    let registered_paths: BTreeSet<&Path> = worktrees.iter().map(|wt| wt.path.as_path()).collect();
+    let mut retained_refs = BTreeSet::new();
     let mut errs = Vec::new();
     for wt in &worktrees {
-        if !is_managed_scratch_path(repo, &wt.path) {
-            continue;
-        }
-        if let Err(e) = verify_scratch_safe_to_remove(git_exe, common_dir, &wt.path, Some(wt)) {
-            errs.push(format!("{}: {e}", wt.path.display()));
-            continue;
-        }
-        if let Err(e) = remove_verified_worktree_path(git_exe, repo, common_dir, &wt.path, Some(wt), None) {
-            errs.push(format!("{}: {e}", wt.path.display()));
-        }
-    }
-    // Check un-registered leftover directories under .bitelock/worktrees/_merge-*
-    let wt_root = repo.join(".bitelock").join("worktrees");
-    if let Ok(rd) = fs::read_dir(&wt_root) {
-        for entry in rd.flatten() {
-            let p = entry.path();
-            let is_scratch = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(MERGE_SCRATCH_WT_PREFIX));
-            if is_scratch {
-                if let Err(e) = verify_scratch_safe_to_remove(git_exe, common_dir, &p, None) {
-                    errs.push(format!("{}: {e}", p.display()));
-                    continue;
-                }
-                if let Err(e) = remove_verified_worktree_path(git_exe, repo, common_dir, &p, None, None) {
-                    errs.push(format!("{}: {e}", p.display()));
-                }
+        if is_managed_scratch_path(repo, &wt.path) {
+            let result = verify_scratch_safe_to_remove(git_exe, common_dir, &wt.path, Some(wt))
+                .and_then(|()| {
+                    let path = wt.path.to_string_lossy();
+                    git::run_git_sanitized_checked(git_exe, repo, &["worktree", "remove", &path])
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                });
+            match result {
+                Ok(()) => continue,
+                Err(e) => errs.push(format!("{}: {e}", wt.path.display())),
             }
         }
+        retained_refs.extend(wt.branch.as_deref());
     }
+    sweep_unregistered_scratch(git_exe, repo, common_dir, &registered_paths, &mut errs);
     for (r, oid) in git::list_refs_with_prefix(git_exe, repo, MERGE_SCRATCH_REF_PREFIX)? {
+        if retained_refs.contains(r.as_str()) {
+            continue;
+        }
         if let Err(e) = git::delete_ref_expected(git_exe, repo, &r, &oid) {
             errs.push(format!("{r}: {e}"));
         }
@@ -1420,6 +1411,39 @@ pub(crate) fn cleanup_all_managed_scratch(
         Ok(())
     } else {
         Err(errs.join("; "))
+    }
+}
+
+// CHANGED: Sweep only scratch directories outside the Git registry snapshot.
+fn sweep_unregistered_scratch(
+    git_exe: &Path,
+    repo: &Path,
+    common_dir: &Path,
+    registered_paths: &BTreeSet<&Path>,
+    errs: &mut Vec<String>,
+) {
+    let wt_root = repo.join(".bitelock").join("worktrees");
+    let Ok(entries) = fs::read_dir(wt_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(MERGE_SCRATCH_WT_PREFIX))
+        {
+            continue;
+        }
+        let path = entry.path();
+        let canonical = path.canonicalize().map(git::strip_verbatim);
+        if registered_paths.contains(canonical.as_deref().unwrap_or(&path)) {
+            continue;
+        }
+        if let Err(err) = verify_scratch_safe_to_remove(git_exe, common_dir, &path, None)
+            .and_then(|()| remove_verified_worktree_path(git_exe, repo, common_dir, &path, None, None))
+        {
+            errs.push(format!("{}: {err}", path.display()));
+        }
     }
 }
 

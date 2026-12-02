@@ -710,6 +710,56 @@ fn cleanup_pending_and_doctor_fix_recovery_preserves_unrelated_worktree() {
     assert!(wt_list.contains("unrelated-branch"), "{wt_list}");
 }
 
+// CHANGED: Reproduce the locked managed scratch fixture from T14 verification.
+#[test]
+fn doctor_fix_preserves_git_locked_managed_scratch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    git(d, &["init", "-b", "main"]);
+    git(
+        d,
+        &[
+            "-c",
+            "user.name=bitelock-test",
+            "-c",
+            "user.email=test@bitelock.local",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+    );
+    let (code, out, err) = run_bitelock(d, &["init"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+
+    let rel = ".bitelock/worktrees/_merge-locked";
+    let scratch = d.join(rel);
+    let branch = "refs/heads/bitelock/merge-locked";
+    git(d, &["worktree", "add", "-b", "bitelock/merge-locked", rel]);
+    let before = git(d, &["rev-parse", "--verify", branch]);
+    git(d, &["worktree", "lock", "--reason", "T14 verifier hold", rel]);
+    let sentinel = scratch.join("untracked.txt");
+    fs::write(&sentinel, b"keep this untracked file\n").unwrap();
+
+    let (code, out, err) = run_bitelock(d, &["doctor", "--fix", "--format", "json"]);
+
+    assert!(scratch.is_dir(), "locked scratch was removed: {out}\n{err}");
+    assert_eq!(fs::read(&sentinel).unwrap(), b"keep this untracked file\n");
+    assert_eq!(git(d, &["rev-parse", "--verify", branch]), before);
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(
+        report["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|violation| {
+                violation["rule_id"] == "doctor.merge.scratch_leftover" && violation["file"] == rel
+            }),
+        "{out}"
+    );
+}
+
 #[test]
 fn merge_retry_on_cleanup_pending_and_doctor_refusals() {
     // 1. Interrupted publication + leftover scratch worktree -> doctor reports & doctor --fix reconciles without re-merge
