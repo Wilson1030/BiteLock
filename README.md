@@ -39,12 +39,17 @@ Expand-Archive bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -DestinationPath .
 
 ### Cross-Platform `npx` Wrapper (live upon public Gate C release)
 
+> **Version qualification:** `Cargo.toml` and `npm/package.json` are currently at pre-release `0.1.0`, so the `npm` wrapper selects `v0.1.0` release archives until both manifests are bumped to `0.2.0` together at Gate C release tagging.
+
 ```bash
-# Node >= 18 wrapper in npm/
+# Node >= 18 wrapper in npm/ (after Gate C bumps Cargo.toml & npm/package.json to 0.2.0)
 npx bitelock init
 
-# Offline local testing against a locally built binary
-BITELOCK_BINARY_PATH=./target/release/bitelock npx --prefix npm bitelock --version
+# Offline local pre-release verification against a locally built binary
+# Linux / macOS:
+BITELOCK_BINARY_PATH=target/release/bitelock npx --prefix npm bitelock --version
+# Windows (PowerShell):
+# $env:BITELOCK_BINARY_PATH = "target/release/bitelock.exe"; npx --prefix npm bitelock --version
 ```
 
 ### Local Build from Source
@@ -53,7 +58,7 @@ BITELOCK_BINARY_PATH=./target/release/bitelock npx --prefix npm bitelock --versi
 cargo build --release --locked --offline
 ```
 
-> **Pre-release note:** GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz`, `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`, `*.sha256`, `SHA256SUMS.txt`) and `npx bitelock` become live upon public Gate C release. For local source builds now, use `cargo build --release --locked --offline`.
+> **Pre-release note:** GitHub Release archives (`bitelock-v0.2.0-<target>.tar.gz`, `bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`, `*.sha256`, `SHA256SUMS.txt`) and `npx bitelock` (`0.2.0`) become live upon public Gate C release when `Cargo.toml` and `npm/package.json` are bumped from `0.1.0` to `0.2.0`. For local source builds and pre-release verification now, use `cargo build --release --locked --offline` and `BITELOCK_BINARY_PATH=target/release/bitelock` (or `target/release/bitelock.exe` on Windows).
 
 ---
 

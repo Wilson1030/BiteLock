@@ -666,6 +666,20 @@ def _ffprobe_stream(path: Path) -> dict:
     }
 
 
+def _strict_decode(path: Path) -> None:
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    stderr = proc.stderr.strip()
+    if proc.returncode != 0 or stderr:
+        raise RuntimeError(
+            f"Strict ffmpeg decode failed for {path} (exit={proc.returncode}): {stderr or 'no stderr'}"
+        )
+
+
 def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
     gif_path = assets_dir / "dispatch-demo.gif"
     mp4_path = assets_dir / "dispatch-demo.mp4"
@@ -717,6 +731,14 @@ def verify_outputs(assets_dir: Path = ASSETS_DIR) -> None:
         raise RuntimeError(f"Unexpected MP4 ffprobe stream: {mp4_info}")
     if mp4_frames <= 0 or not (20.0 <= mp4_dur <= 25.0):
         raise RuntimeError(f"dispatch-demo.mp4 frames={mp4_frames}, duration={mp4_dur:.2f}s outside 20.0-25.0s")
+
+    _strict_decode(gif_path)
+    _strict_decode(mp4_path)
+    if gif_frames != mp4_frames:
+        raise RuntimeError(
+            f"Frame count mismatch: dispatch-demo.gif has {gif_frames} frames, "
+            f"dispatch-demo.mp4 has {mp4_frames} frames"
+        )
 
     print(
         f"Verified dispatch-demo assets:\n"
