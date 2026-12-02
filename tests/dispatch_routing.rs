@@ -58,8 +58,12 @@ fn main() {
                 "blank" => print!("  \n\t "),
                 "invalid" => io::stdout().write_all(&[0xff]).unwrap(),
                 "mutate" => {
-                    let _ = fs::write("input.txt", "mutated");
-                    let _ = fs::create_dir("extra_dir");
+                    let file = fs::write("input.txt", "mutated");
+                    let dir = fs::create_dir("extra_dir");
+                    if file.is_err() && dir.is_err() {
+                        eprintln!("mutation denied by OS");
+                        std::process::exit(1);
+                    }
                     print!("attempted mutation");
                 }
                 _ => std::process::exit(9),
