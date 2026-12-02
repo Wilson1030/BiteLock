@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1200" width="800" height="1200" role="img" aria-labelledby="chart-title chart-desc">
+  <defs>
+  <style>
+  .sans { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+  .mono { font-family: 'Cascadia Code', 'Consolas', monospace; }
+  .slate { stroke: #AAB5C3; } .rust { stroke: #E69361; } .forest { stroke: #78BC8A; }
+  </style>
+  <marker id="slate-tip" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+  <path d="M0 0 L8 4 L0 8 Z" fill="#AAB5C3"/>
+  </marker>
+  <marker id="rust-tip" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+  <path d="M0 0 L8 4 L0 8 Z" fill="#E69361"/>
+  </marker>
+  <marker id="forest-tip" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+  <path d="M0 0 L8 4 L0 8 Z" fill="#78BC8A"/>
+  </marker>
+  </defs>
+  <title id="chart-title">BITELOCK v0.2 LIFECYCLE</title>
+  <desc id="chart-desc">Dispatch, staged verification, bounded retry, merge and crash recovery.</desc>
+  <rect x="0.5" y="0.5" width="799" height="1199" rx="12" fill="#0E1013" stroke="#59636F"/>
+  <rect x="28" y="26" width="4" height="22" fill="#E69361"/>
+  <text x="43" y="44" class="sans" font-size="23" font-weight="700" fill="#ECEFF4">BITELOCK v0.2 LIFECYCLE</text>
+  <path d="M28 62 H772 M28 627 H218 M262 627 H772" stroke="#363E4B"/>
+  <text x="28" y="90" class="mono" font-size="16" font-weight="700" fill="#ECEFF4">bitelock dispatch</text>
+  <rect x="28" y="104" width="424" height="83" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="116" width="3" height="20" fill="#AAB5C3"/>
+  <text x="44" y="131" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">PREPARING</text>
+  <text x="44" y="155" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Clean base, pinned policy, disjoint scope_files</text>
+  <text x="44" y="175" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">RepoLock held; prepare the owned worktree and ref</text>
+  <rect x="497" y="104" width="275" height="103" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="498" y="116" width="3" height="20" fill="#AAB5C3"/>
+  <text x="513" y="131" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">Interrupted dispatch</text>
+  <text x="513" y="155" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">doctor --fix verifies stale</text>
+  <text x="513" y="175" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">PREPARING or RUNNING ownership</text>
+  <text x="513" y="195" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">and marks BLOCKED after cleanup</text>
+  <path d="M240 187 V220" class="slate" fill="none" stroke-width="1.5" marker-end="url(#slate-tip)"/>
+  <rect x="28" y="220" width="424" height="103" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="232" width="3" height="20" fill="#AAB5C3"/>
+  <text x="44" y="247" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">RUNNING</text>
+  <text x="44" y="271" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Isolated git worktree · start with attempt 1</text>
+  <text x="44" y="291" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Bounded Unix process group / Windows Job Object</text>
+  <text x="44" y="311" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Recheck worktree identity and policy before staging</text>
+  <path d="M240 323 V364" class="slate" fill="none" stroke-width="1.5" marker-end="url(#slate-tip)"/>
+  <text x="253" y="349" class="sans" font-size="13" font-weight="400" fill="#AAB5C3">worker exit 0</text>
+  <rect x="28" y="364" width="424" height="92" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="376" width="3" height="20" fill="#AAB5C3"/>
+  <text x="44" y="391" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">Staged verification</text>
+  <text x="44" y="415" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">eval → check --staged → gate --staged</text>
+  <text x="44" y="435" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Require unchanged tree, diff and policy at each step</text>
+  <path d="M452 292 H497" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <path d="M452 398 H497" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <rect x="497" y="270" width="275" height="147" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="498" y="282" width="3" height="20" fill="#E69361"/>
+  <text x="513" y="297" class="mono" font-size="16" font-weight="700" fill="#E69361">Self-heal</text>
+  <text x="513" y="321" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Retryable attempt 1 failure</text>
+  <text x="513" y="341" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Require confirmed process cleanup</text>
+  <text x="513" y="361" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Compact JSON ≤ 16 KiB</text>
+  <text x="513" y="381" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">BITELOCK_FEEDBACK</text>
+  <text x="513" y="401" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">max_self_heal_retries = 1 (default)</text>
+  <path d="M628 270 V240 H452" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <text x="516" y="228" class="sans" font-size="13" font-weight="400" fill="#E69361">attempt 2 retry</text>
+  <path d="M240 456 V497" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
+  <text x="253" y="482" class="sans" font-size="13" font-weight="400" fill="#78BC8A">checks pass</text>
+  <path d="M452 442 H567 V497" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <text x="579" y="459" class="sans" font-size="13" font-weight="400" fill="#E69361">terminal slot failure</text>
+  <rect x="28" y="497" width="424" height="90" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="509" width="3" height="20" fill="#78BC8A"/>
+  <text x="44" y="524" class="mono" font-size="16" font-weight="700" fill="#78BC8A">READY_TO_MERGE</text>
+  <text x="44" y="548" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Supervisor commits verified staged tree</text>
+  <text x="44" y="568" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Persist atomic v1 binding JSON</text>
+  <rect x="497" y="497" width="275" height="123" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="498" y="509" width="3" height="20" fill="#E69361"/>
+  <text x="513" y="524" class="mono" font-size="16" font-weight="700" fill="#E69361">BLOCKED</text>
+  <text x="513" y="548" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">On setup or terminal attempt failure</text>
+  <text x="513" y="568" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Stop launching queued tasks</text>
+  <text x="513" y="588" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Settle active processes</text>
+  <text x="513" y="608" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Clean inactive worktrees; keep logs</text>
+  <path d="M240 587 V644" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
+  <text x="28" y="665" class="mono" font-size="16" font-weight="700" fill="#ECEFF4">bitelock merge [--all | --task TXX]</text>
+  <rect x="28" y="678" width="424" height="145" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="690" width="3" height="20" fill="#AAB5C3"/>
+  <text x="44" y="705" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">Prepare integration under RepoLock</text>
+  <text x="44" y="729" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Strict preflight: base, policy, bindings, scopes, receipts</text>
+  <text x="44" y="749" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Scratch worktree: git merge --no-ff --no-commit</text>
+  <text x="44" y="769" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Combined eval → check --staged → gate --staged</text>
+  <text x="44" y="789" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Persist integration_oid and selected_task_ids</text>
+  <text x="44" y="809" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Revalidate destination and worker refs</text>
+  <path d="M240 823 V854" class="slate" fill="none" stroke-width="1.5" marker-end="url(#slate-tip)"/>
+  <rect x="28" y="854" width="424" height="87" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="866" width="3" height="20" fill="#78BC8A"/>
+  <text x="44" y="881" class="mono" font-size="16" font-weight="700" fill="#78BC8A">git merge --ff-only</text>
+  <text x="44" y="905" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Publish exact integration_oid under RepoLock</text>
+  <text x="44" y="925" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Verify published ref and tree</text>
+  <path d="M240 941 V963" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
+  <text x="253" y="956" class="sans" font-size="13" font-weight="400" fill="#78BC8A">task and scratch cleaned</text>
+  <path d="M452 884 H634 V963" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <text x="646" y="947" class="sans" font-size="13" font-weight="400" fill="#E69361">cleanup fails</text>
+  <rect x="28" y="963" width="424" height="68" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="29" y="975" width="3" height="20" fill="#78BC8A"/>
+  <text x="44" y="990" class="mono" font-size="16" font-weight="700" fill="#78BC8A">MERGED</text>
+  <text x="44" y="1014" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Owned task worktree and ref cleaned</text>
+  <rect x="497" y="963" width="275" height="68" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="498" y="975" width="3" height="20" fill="#E69361"/>
+  <text x="513" y="990" class="mono" font-size="16" font-weight="700" fill="#E69361">CLEANUP_PENDING</text>
+  <text x="513" y="1014" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Integration already published</text>
+  <path d="M634 1031 V1051" class="rust" fill="none" stroke-width="1.5" marker-end="url(#rust-tip)"/>
+  <rect x="368" y="1051" width="404" height="129" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="369" y="1063" width="3" height="20" fill="#AAB5C3"/>
+  <text x="384" y="1078" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">bitelock doctor --fix</text>
+  <text x="384" y="1102" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Verify published OID; clean owned task worktree/ref</text>
+  <text x="384" y="1122" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Record MERGED; scratch cleanup is best-effort</text>
+  <text x="384" y="1142" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Scratch residue: doctor.merge.scratch_leftover</text>
+  <text x="384" y="1162" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">Safe to rerun without re-merging</text>
+  <path d="M368 1116 H240 V1031" class="forest" fill="none" stroke-width="1.5" marker-end="url(#forest-tip)"/>
+  <text x="249" y="1105" class="sans" font-size="12" font-weight="400" fill="#78BC8A">task cleanup verified</text>
+  <rect x="497" y="678" width="275" height="145" rx="6" fill="#16191F" stroke="#363E4B"/>
+  <rect x="498" y="690" width="3" height="20" fill="#AAB5C3"/>
+  <text x="513" y="705" class="mono" font-size="16" font-weight="700" fill="#AAB5C3">Interrupted publication</text>
+  <text x="513" y="729" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">READY_TO_MERGE with intent:</text>
+  <text x="513" y="749" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">doctor --fix reconciles a verified</text>
+  <text x="513" y="769" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">published OID; clears intent if base</text>
+  <text x="513" y="789" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">is unchanged and worktree intact;</text>
+  <text x="513" y="809" class="sans" font-size="15" font-weight="400" fill="#ECEFF4">blocks after verified stale cleanup</text>
+</svg>
