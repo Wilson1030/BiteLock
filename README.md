@@ -23,18 +23,25 @@
 
 ```bash
 # Linux / macOS (example for x86_64 Linux; verify with SHA256SUMS.txt)
-curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
-curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt
-sha256sum -c --ignore-missing SHA256SUMS.txt
-tar -xzf bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+ARCHIVE="bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+curl -fsSLO "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$ARCHIVE" &&
+  curl -fsSLO https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt &&
+  grep -F "  $ARCHIVE" SHA256SUMS.txt | sha256sum -c - &&
+  tar -xzf "$ARCHIVE"
 ```
 
 ```powershell
 # Windows (x86_64; verify against SHA256SUMS.txt)
-Invoke-WebRequest -Uri https://github.com/bitelock/bitelock/releases/download/v0.2.0/bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -OutFile bitelock-v0.2.0-x86_64-pc-windows-msvc.zip
-Invoke-WebRequest -Uri https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt -OutFile SHA256SUMS.txt
-Get-FileHash bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
-Expand-Archive bitelock-v0.2.0-x86_64-pc-windows-msvc.zip -DestinationPath .
+$ErrorActionPreference = 'Stop'
+$archive = 'bitelock-v0.2.0-x86_64-pc-windows-msvc.zip'
+Invoke-WebRequest -Uri "https://github.com/bitelock/bitelock/releases/download/v0.2.0/$archive" -OutFile $archive
+Invoke-WebRequest -Uri 'https://github.com/bitelock/bitelock/releases/download/v0.2.0/SHA256SUMS.txt' -OutFile 'SHA256SUMS.txt'
+$entries = @(Get-Content 'SHA256SUMS.txt' | Where-Object { $_ -match "^([0-9a-f]{64})  $([regex]::Escape($archive))$" })
+if ($entries.Count -ne 1) { throw "Expected 1 checksum entry for $archive, found $($entries.Count)" }
+$expected = ($entries[0] -split '  ', 2)[0].ToLowerInvariant()
+$actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "Checksum mismatch for ${archive}: expected $expected, got $actual" }
+Expand-Archive -Path $archive -DestinationPath .
 ```
 
 ### Cross-Platform `npx` Wrapper (live upon public Gate C release)
