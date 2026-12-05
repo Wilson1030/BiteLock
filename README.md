@@ -149,7 +149,7 @@ The stripped x86-64 Windows build measured 4.14 MiB (4,336,640 bytes). Linux CI 
 
 ## Agent support
 
-`bitelock init --agents claude,codex,pi,antigravity,cursor` adds managed instructions while preserving existing text. Claude Code uses `CLAUDE.md`, Codex and Pi use `AGENTS.md`, and Antigravity and Cursor use their respective rules directories. Other local CLI agents can read `.bitelock/PROTOCOL.md` and use the same Git hook.
+`bitelock init --agents grok,claude,codex,pi,antigravity,cursor` adds managed instructions while preserving existing text. Grok (xAI), Codex, and Pi use `AGENTS.md`, Claude Code uses `CLAUDE.md`, and Antigravity and Cursor use their respective rules directories. Other local CLI agents can read `.bitelock/PROTOCOL.md` and use the same Git hook.
 
 ## License
 

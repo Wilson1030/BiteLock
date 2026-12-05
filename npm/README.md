@@ -6,7 +6,7 @@ Thin cross-platform `npx bitelock` launcher for the zero-network Rust `bitelock`
 
 ```bash
 npx bitelock --version
-npx bitelock init --agents claude,codex
+npx bitelock init --agents grok,claude,codex
 npx bitelock gate --staged
 ```
 

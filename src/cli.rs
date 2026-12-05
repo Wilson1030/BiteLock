@@ -85,7 +85,7 @@ pub struct CodemapArgs { // CHANGED
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
-    /// Comma-separated agent adapters to configure (e.g. claude,codex,pi,antigravity,cursor) or 'all'
+    /// Comma-separated agent adapters to configure (e.g. grok,claude,codex,pi,antigravity,cursor) or 'all'
     #[arg(long, default_value = "all")]
     pub agents: String,
 

@@ -140,7 +140,7 @@ fn parse_agent_targets(agents_arg: &str) -> Result<Vec<&'static str>, String> {
         .collect();
 
     if tokens.is_empty() {
-        return Err("no agent adapters specified (expected claude, codex, pi, antigravity, cursor, or all)".to_string());
+        return Err("no agent adapters specified (expected grok, claude, codex, pi, antigravity, cursor, or all)".to_string());
     }
 
     for token in tokens {
@@ -151,13 +151,13 @@ fn parse_agent_targets(agents_arg: &str) -> Result<Vec<&'static str>, String> {
                 push_target(".agent/rules/bitelock.md");
                 push_target(".cursor/rules/bitelock.mdc");
             }
-            "codex" | "pi" => push_target("AGENTS.md"),
+            "grok" | "codex" | "pi" => push_target("AGENTS.md"),
             "claude" => push_target("CLAUDE.md"),
             "antigravity" => push_target(".agent/rules/bitelock.md"),
             "cursor" => push_target(".cursor/rules/bitelock.mdc"),
             other => {
                 return Err(format!(
-                    "unknown agent adapter '{other}' (expected claude, codex, pi, antigravity, cursor, or all)"
+                    "unknown agent adapter '{other}' (expected grok, claude, codex, pi, antigravity, cursor, or all)"
                 ));
             }
         }
@@ -624,5 +624,48 @@ mod tests {
         link_or_copy(&src, &dst).unwrap();
         let content = fs::read_to_string(&dst).unwrap();
         assert!(content.contains("protocol body"));
+    }
+
+    #[test]
+    fn parse_agent_targets_maps_grok_to_agents_md() {
+        assert_eq!(parse_agent_targets("grok").unwrap(), vec!["AGENTS.md"]);
+        assert_eq!(
+            parse_agent_targets("GROK,codex").unwrap(),
+            vec!["AGENTS.md"]
+        );
+        let err = parse_agent_targets("unknown").unwrap_err();
+        assert!(
+            err.contains("expected grok, claude, codex, pi, antigravity, cursor, or all"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn run_init_with_grok_writes_managed_block_to_agents_md() {
+        struct DirGuard(PathBuf);
+        impl Drop for DirGuard {
+            fn drop(&mut self) {
+                let _ = std::env::set_current_dir(&self.0);
+            }
+        }
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let orig_dir = std::env::current_dir().unwrap();
+        let _guard = DirGuard(orig_dir);
+        std::env::set_current_dir(tmp.path()).unwrap();
+
+        let args = InitArgs {
+            agents: "grok".to_string(),
+            dry_run: false,
+            allow_non_git: true,
+        };
+        let code = run_init(&args);
+        assert_eq!(code, EXIT_PASS);
+
+        let agents_md = fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
+        assert!(agents_md.contains(BEGIN_MARKER));
+        assert!(agents_md.contains(END_MARKER));
+        assert!(agents_md.contains(".bitelock/PROTOCOL.md"));
+        assert!(!tmp.path().join("CLAUDE.md").exists());
     }
 }
