@@ -1,6 +1,6 @@
 & {
     $ErrorActionPreference = 'Stop'
-    $Version = if ($env:BITELOCK_VERSION) { $env:BITELOCK_VERSION } else { 'v0.2.0' }
+    $Version = if ($env:BITELOCK_VERSION) { $env:BITELOCK_VERSION } else { 'v0.2.1' }
     $BaseUrl = if ($env:BITELOCK_BASE_URL) { $env:BITELOCK_BASE_URL } else { "https://github.com/Wilson1030/bitelock/releases/download/$Version" }
     $InstallDir = if ($env:BITELOCK_INSTALL_DIR) { $env:BITELOCK_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'bitelock\bin' }
     $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)

@@ -23,7 +23,7 @@ On Windows (x86-64, PowerShell)
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Wilson1030/bitelock/main/install.ps1 | iex"
 ```
 
-The installers verify the v0.2.0 release archive against `SHA256SUMS.txt` before extracting it. They install to `~/.local/bin` on macOS and Linux and `%LOCALAPPDATA%\bitelock\bin` on Windows. Set `BITELOCK_INSTALL_DIR` to use a different directory and add it to `PATH` if prompted. BiteLock also needs Git on `PATH`.
+The installers verify the v0.2.1 release archive against `SHA256SUMS.txt` before extracting it. They install to `~/.local/bin` on macOS and Linux and `%LOCALAPPDATA%\bitelock\bin` on Windows. Set `BITELOCK_INSTALL_DIR` to use a different directory and add it to `PATH` if prompted. BiteLock also needs Git on `PATH`.
 
 Build from a checkout with the dependencies already cached.
 
@@ -36,16 +36,16 @@ The binary is in `target/release/`. The npm wrapper is published as `bitelock` o
 <details>
 <summary>Download and verify an archive manually</summary>
 
-Download the archive and its matching `.sha256` file from [GitHub Releases](https://github.com/Wilson1030/bitelock/releases/tag/v0.2.0). Choose `unknown-linux-gnu` for Linux, `apple-darwin` for macOS, or `pc-windows-msvc` for Windows, with `x86_64` or `aarch64` to match your machine. The Windows archive is an x86-64 ZIP.
+Download the archive and its matching `.sha256` file from [GitHub Releases](https://github.com/Wilson1030/bitelock/releases/tag/v0.2.1). Choose `unknown-linux-gnu` for Linux, `apple-darwin` for macOS, or `pc-windows-msvc` for Windows, with `x86_64` or `aarch64` to match your machine. The Windows archive is an x86-64 ZIP.
 
 This example verifies the x86-64 Linux archive before unpacking it.
 
 ```sh
-archive=bitelock-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+archive=bitelock-v0.2.1-x86_64-unknown-linux-gnu.tar.gz
 sha256sum -c "$archive.sha256" && tar -xzf "$archive"
 ```
 
-On macOS, set `archive` to the downloaded filename and use `shasum -a 256 -c "$archive.sha256" && tar -xzf "$archive"`. On Windows, run `Get-FileHash -Algorithm SHA256 .\bitelock-v0.2.0-x86_64-pc-windows-msvc.zip`. Compare the hash to the value in the `.zip.sha256` file, ignoring case, and unpack the ZIP only if they match. Move `bitelock` or `bitelock.exe` from the unpacked directory to a directory on `PATH`.
+On macOS, set `archive` to the downloaded filename and use `shasum -a 256 -c "$archive.sha256" && tar -xzf "$archive"`. On Windows, run `Get-FileHash -Algorithm SHA256 .\bitelock-v0.2.1-x86_64-pc-windows-msvc.zip`. Compare the hash to the value in the `.zip.sha256` file, ignoring case, and unpack the ZIP only if they match. Move `bitelock` or `bitelock.exe` from the unpacked directory to a directory on `PATH`.
 
 </details>
 
